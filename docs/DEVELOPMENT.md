@@ -32,7 +32,7 @@ GitHub 网页的 **Download ZIP 不包含子模块**（`public/TFTInfo`、`publi
 | `npm install` | 安装依赖（`postinstall` 执行 `electron-builder install-app-deps`，原生模块按 Electron ABI 重建） |
 | `npm run dev` | 开发模式启动（`chcp 65001 && electron-vite dev`） |
 | `npm run build` | `typecheck` + `electron-vite build`（产物 `out/`） |
-| `npm run typecheck` | 严格检查 Electron、后端、渲染层、Vite 配置和测试 |
+| `npm run typecheck` | 依次检查根、Node 和 Web 三份配置，覆盖 Electron、后端、渲染层、Vite 配置和测试 |
 | `npm test` | Vitest 离线回归。测试使用真实 OpenCV 与仓内图片，不连接游戏 |
 | `npm run verify` | 校验子模块锁定版本、测试、lint、构建及主进程、预加载和两个渲染入口 |
 | `npm run lint` | `eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0` |

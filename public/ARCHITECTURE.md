@@ -229,7 +229,7 @@ while (true) {
 - 单例；`GameStateSnapshot` 字段：`benchUnits`（9 槽）、`boardUnits`（28 槽 = 4×7）、`shopUnits`（5 槽）、`equipments`、`level`、`currentXp`、`totalXp`、`gold`、`timestamp`。
 - `GameProgress`：`currentStage`、`currentStageType`、`hasFirstPvpOccurred`、`isGameRunning`、`gameStartTime`。
 - 60+ 个读写方法：整体替换/局部更新快照、查库存/空位、增删装备、移动棋子（`moveBenchToBoard`、`moveBoardToBench`、`moveBoardToBoard`）、金币增减、升级经验、开局/结束/重置等。
-- **快照语义**：`refreshGameState()` 先清除旧快照。只有同一代采集获得有效金币和完整商店槽位并完成扫描后才发布快照。金额 `0` 有效。用 `getSnapshotSync()` 判断是否有本轮状态，不要用 `getGold()` 的默认值推断识别成功。
+- **快照语义**：`refreshGameState()` 先清除旧快照。只有同一代采集获得有效金币和完整商店槽位并完成扫描后才发布快照。金额 `0` 有效。用 `getSnapshotSync()` 检查快照是否存在，并核对 `confirmedVersion` 与 `observationVersion`，不要用 `getGold()` 的默认值推断识别成功。
 
 ### 5.2 GameStageMonitor（阶段监视器）
 
@@ -258,19 +258,21 @@ flowchart TD
     H --> I
     I -- 是 --> J[refreshGameState 采集]
     I -- 否 --> K[switch stage type 分发 handler]
-    J --> K
+    J --> M{本轮快照有效?}
+    M -- 是 --> K
+    M -- 否 --> N[停止本轮，拒绝后续战斗输入]
     K --> L[EARLY_PVE/PVE/PVP/CAROUSEL/AUGMENT/STAR_GOD_*/GRAND_BLESSING/MINOR_BLESSING]
 ```
 
-- `refreshGameState()`：先 `Promise.all` 并行无鼠标操作的四项（`getShopInfo`、`getEquipInfo`、`getLevelInfo`、`getCoinCount`），再串行执行需要右键扫描的 `getBenchInfo`、`getFightBoardInfo`，最后 `gameStateManager.updateSnapshot(...)` 并在等级变化时更新目标棋子集合。
+- `refreshGameState()`：先 `Promise.all` 并行无鼠标操作的四项（`getShopInfo`、`getEquipInfo`、`getLevelInfo`、`getCoinCount`）。商品与金币检查通过且采集仍属本轮，才串行执行需要右键扫描的 `getBenchInfo`、`getFightBoardInfo`，最后 `gameStateManager.updateSnapshot(...)` 并在等级变化时更新目标棋子集合。
 - 阶段分发：`handleEarlyPVE`（1-1~1-4 前期买牌）、`handlePVE`（通用运营 + 捡球）、`handlePVP`（核心运营）、`handleCarousel`（选秀）、`handleAugment`（海克斯）、`handleStarGodChoose(type)`（S17 星神/恩赐阶段，S18+ 不走该分支）。
-- `onFightingStart()`：`EARLY_PVE`/`PVE` → `handlePVEFighting()`（循环拾取战利品球直到战斗结束）；`PVP`/`AUGMENT` → `handlePVPFighting()`。
+- `onFightingStart()`：除商店未开放的 1-1、1-2 外，战斗入口只接受当前采集版本已确认且快照仍存在的回合。采集中、读数无效或商店重读期间，直接跳过该事件。通过后，`EARLY_PVE`/`PVE` → `handlePVEFighting()`（循环拾取战利品球直到战斗结束）；`PVP`/`AUGMENT` → `handlePVPFighting()`。
 - 主要策略方法（按职责）：
   - 购买/商店：`analyzePurchaseDecision`、`getBuyReason`、`autoBuyFromShop`、`buyAndUpdateState`、`tryBuySynergyUnitsFromShop`、`hasThreeStarCopy`。
   - 棋盘/站位：`optimizeBoard`、`autoPlaceUnitsToEmptySlots`、`autoReplaceWeakestUnit`、`adjustPositions`、`calculateUnitScore`、`calculateSynergyScore`、`findBestPositionForUnit`。
   - 经济/血量：`executeLevelUpStrategy`、`executeRollStrategy`、`executeRollingLoop`、`planLossStreakRoll`（连败 ≥3 且金币 >50 时按 60%/30%/10% 概率把金币 D 到 ≥50/≥30/≥10）、`getCriticalLevelTarget`。
   - 装备：`executeEquipStrategy`、`getEquipStrategyGateDecision`、`findBestEquipmentTargetLocation`、`doesUnitMatchEquipRole`、`checkSynthesis`、`synthesizeAndEquip`、`equipItemToUnit`。
-  - 出售/清理：`sellExcessUnits`、`sellSingleTrashUnit`、`trySellTrashUnits`、`trySellForGold`。
+  - 出售/清理：`sellExcessUnits`、`trySellTrashUnits`、`trySellForGold`。
   - 其他：`pickUpLootOrbs`、`handleItemForges`（锻造器）、`antiAfk`（定时移动/随机走位）、`trySurrenderOnSchedule`、`handleClockworkTrailsStage`、`reset`。
 - 定时投降：`SurrenderSchedule.ts` 定义最早 `3-1`，`clampSurrenderRound` 把阶段限制在 3–7、回合限制在 1–7，旧版 `2-7` 设置整体迁移到 `3-1`。
 - **现状**：阵容 JSON 中 `finalComp` 只在渲染层（`LineupsPage`）展示，策略层未消费；`augments` 字段无任何阵容使用；阶段配置的实际字段见第八节。
@@ -396,7 +398,7 @@ interface ChampionConfig { name: ChampionKey; isCore: boolean; starTarget: 1|2|3
 |---|---|
 | `dev` | `chcp 65001 && electron-vite dev` |
 | `build` | `npm run typecheck && electron-vite build` |
-| `typecheck` | `tsc --noEmit` |
+| `typecheck` | 无输出编译检查，依次执行根、Node 和 Web 三份配置 |
 | `test` / `verify` | Vitest 回归 / 从子模块到产物的本地检查 |
 | `lint` | `eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0` |
 | `pack` / `dist` / `dist:win` / `dist:mac` / `dist:linux` | `electron-vite build` + `electron-builder` 对应目标 |
