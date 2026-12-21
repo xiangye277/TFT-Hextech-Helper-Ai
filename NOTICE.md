@@ -27,9 +27,9 @@
 
 | 路径 | 仓库 | 当前提交 |
 |---|---|---|
-| `public/TFTInfo` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo | `9299bb663765948fb97fe0398039ea57018a32ed` |
-| `public/resources` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources | `18c7268eebf25d78ee2d1625f6f919195270f863` |
-| `public/GameConfig` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig | `a7d875b42e156bfff51e8b1cdd770d71aadc633e` |
+| `public/TFTInfo` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo | `b93d5e58b768d985930b59f891399e2054cdee6f` |
+| `public/resources` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources | `2239cccf9ae136806d707a86c0107ce5b8c66d10` |
+| `public/GameConfig` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig | `65834589b09ac00edd7644d7aae9b0ce6ac25194` |
 
 这三个资源仓库目前**没有单独声明许可证**，只用于将原有资源内容独立版本化；其内容权利归原权利人所有。
 
