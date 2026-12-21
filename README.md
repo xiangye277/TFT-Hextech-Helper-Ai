@@ -147,6 +147,23 @@ TFT Hextech Helper 是一款基于 Electron + React + TypeScript 开发的云顶
 - **图像识别**: OpenCV.js + Tesseract.js
 - **自动化**: nut-js (鼠标键盘控制)
 
+## 关联资源仓库（Git submodule）
+
+下列第三方数据/资源目录已拆分为独立仓库，并通过 submodule 保留在原路径：
+
+| 路径 | 独立仓库 |
+|---|---|
+| `public/TFTInfo` | [TFT-Hextech-Helper-Ai-TFTInfo](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo) |
+| `public/resources` | [TFT-Hextech-Helper-Ai-Resources](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources) |
+| `public/GameConfig` | [TFT-Hextech-Helper-Ai-GameConfig](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig) |
+
+```bash
+git clone --recurse-submodules https://github.com/xiangye277/TFT-Hextech-Helper-Ai.git
+# 已克隆则运行：git submodule update --init --recursive
+```
+
+GitHub 的源码 ZIP 下载不包含子模块内容，请用克隆方式获取完整资源。上述资源属第三方游戏数据/素材，原始权利不因主仓库的 MIT 许可而改变，商业再分发前请自行核实。
+
 ## 版权说明
 
 本项目采用 **MIT** 协议，这意味着：

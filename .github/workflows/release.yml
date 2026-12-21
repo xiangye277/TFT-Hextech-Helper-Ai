@@ -44,6 +44,8 @@ jobs:
       # 1. 检出代码
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
       
       # 2. 安装 Node.js
       - name: Setup Node.js
@@ -80,6 +82,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
 
       - name: Extract release notes
         run: |

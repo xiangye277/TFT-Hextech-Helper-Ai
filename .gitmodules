@@ -1,0 +1,12 @@
+[submodule "public/TFTInfo"]
+	path = public/TFTInfo
+	url = https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo.git
+	branch = main
+[submodule "public/resources"]
+	path = public/resources
+	url = https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources.git
+	branch = main
+[submodule "public/GameConfig"]
+	path = public/GameConfig
+	url = https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig.git
+	branch = main
