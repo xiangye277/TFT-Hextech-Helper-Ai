@@ -27,15 +27,17 @@
 
 | 路径 | 仓库 | 当前提交 |
 |---|---|---|
-| `public/TFTInfo` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo | `b93d5e58b768d985930b59f891399e2054cdee6f` |
-| `public/resources` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources | `2239cccf9ae136806d707a86c0107ce5b8c66d10` |
-| `public/GameConfig` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig | `65834589b09ac00edd7644d7aae9b0ce6ac25194` |
+| `public/TFTInfo` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo | `cc3e8c16cf77a206ae069b73289c1f69d7256790` |
+| `public/resources` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources | `eb85575a54e65db636c790ed67670f942789d46b` |
+| `public/GameConfig` | https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig | `68699b966b2f93382e8ad54f63564b5f733676fb` |
+
+M1.1 同步只更新子仓说明和 Git 忽略规则，没有修改原始游戏数据、图片、语言包或配置预设。`public/resources/debug/` 与配置库中的个人备份不应进入提交或构建产物。Git 忽略规则不控制打包，请从干净的递归检出构建。
 
 这三个资源仓库目前**没有单独声明许可证**，只用于将原有资源内容独立版本化；其内容权利归原权利人所有。
 
 ## 📦 依赖许可
 
-`package-lock.json`（lockfileVersion 3，836 个 package 条目）记录了依赖及其声明许可，主要包括 MIT、ISC、Apache-2.0、BSD、MPL-2.0、LGPL-3.0-or-later（`@img/sharp-libvips-*` 预编译库）等。打包分发时请按各依赖许可自行核对并附带必要的声明文件；本仓库未汇总完整的 THIRD-PARTY 清单。
+`package-lock.json`（lockfileVersion 3，862 个 package 条目，含根包）记录了依赖及其声明许可，主要包括 MIT、ISC、Apache-2.0、BSD、MPL-2.0、LGPL-3.0-or-later（`@img/sharp-libvips-*` 预编译库）等。打包分发时请按各依赖许可自行核对并附带必要的声明文件；本仓库未汇总完整的 THIRD-PARTY 清单。
 
 ## ⚠️ 无担保
 

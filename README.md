@@ -128,19 +128,29 @@ npm run dist:win      # 打包 Windows 安装包 / 便携版到 release/
 
 | 📁 主仓库路径 | 📦 独立仓库 | 🔖 当前子模块提交 |
 |:--|:--|:--|
-| `public/TFTInfo` | [TFT-Hextech-Helper-Ai-TFTInfo](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo) | `b93d5e5` · 28 个数据文件 + README（S4/S15/S16/S17/S18/S19 原始数据） |
-| `public/resources` | [TFT-Hextech-Helper-Ai-Resources](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources) | `2239ccc` · 1274 个资源文件 + README（模板图片、tessdata 等） |
-| `public/GameConfig` | [TFT-Hextech-Helper-Ai-GameConfig](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig) | `6583458` · 3 个配置文件 + README（TFTConfig 预设） |
+| `public/TFTInfo` | [TFT-Hextech-Helper-Ai-TFTInfo](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo) | [`cc3e8c1`](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo/commit/cc3e8c16cf77a206ae069b73289c1f69d7256790) · 28 个数据文件 + README（S4/S15/S16/S17/S18/S19 原始数据） |
+| `public/resources` | [TFT-Hextech-Helper-Ai-Resources](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources) | [`eb85575`](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources/commit/eb85575a54e65db636c790ed67670f942789d46b) · 1,274 个资源文件 + README 和 `.gitignore`（模板图片、tessdata 等） |
+| `public/GameConfig` | [TFT-Hextech-Helper-Ai-GameConfig](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig) | [`68699b9`](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig/commit/68699b966b2f93382e8ad54f63564b5f733676fb) · 3 个配置文件 + README 和 `.gitignore`（TFTConfig 预设） |
 
 <details>
 <summary><b>🔄 如何更新子模块</b></summary>
 <br>
 
 ```bash
-# 拉取各子模块仓库 main 的最新提交（会修改主仓库中的 gitlink，需要再提交）
+# 使用项目时：先确认没有未提交的本地更改，再检出当前主仓锁定的版本
+git submodule update --init --recursive
+node scripts/verify-project.mjs source
+```
+
+仅维护者在需要升级子模块时执行以下步骤，核对差异并确保子仓提交已推送：
+
+```bash
+# 更新到各子模块 main 的最新提交，这会改变主仓的版本指针
 git submodule update --remote public/TFTInfo public/resources public/GameConfig
+git diff --submodule=log
 git add public/TFTInfo public/resources public/GameConfig
 git commit -m "chore: 更新资源子模块"
+npm run verify
 ```
 
 </details>
@@ -179,7 +189,7 @@ git commit -m "chore: 更新资源子模块"
 ## ⚠️ 当前状态与已知限制
 
 > [!NOTE]
-> 以下内容为公开可核对的现状声明，相关代码修复尚未合入；改进顺序见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+> [M1.1 源码修订](https://github.com/xiangye277/TFT-Hextech-Helper-Ai/commit/736c109eba67131211e80c560b21789ce624a7b7) 已通过离线回归。金币读取失败不再触发点击或购买，失效后也会跳过同回合依赖该快照的战斗输入。成功读取的 `0` 仍然有效。后续工作见 [开发路线](docs/ROADMAP.md)。
 
 - 🧪 **回归范围**：`npm test` 用仓内图片检查金币模板回退，覆盖余额无效时的停止与恢复。尚未覆盖完整对局、停止与重启竞态。见 [Agent 开发约定](AGENTS.md)。
 - 📦 **没有 Release 产物**：请从源码构建；应用内“检查更新”指向本仓库 Release，在发布产物前会提示检查失败。
