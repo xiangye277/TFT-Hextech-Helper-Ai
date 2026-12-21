@@ -60,18 +60,6 @@ const SettingInfo = styled.div`
   gap: ${props => props.theme.spacing.large};
 `;
 
-const IconWrapper = styled.div`
-  color: ${props => props.theme.colors.gold};
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  // 给 Material Icon 设置一下大小
-  .MuiSvgIcon-root {
-    font-size: 28px;
-  }
-`;
-
 const SettingText = styled.div`
   h3 {
     font-size: ${props => props.theme.fontSizes.medium};
@@ -643,6 +631,7 @@ const SettingsPage = () => {
             window.addEventListener('keydown', handleStopAfterGameHotkeyKeyDown);
             return () => window.removeEventListener('keydown', handleStopAfterGameHotkeyKeyDown);
         }
+        return undefined;
     }, [isRecordingHotkey, isRecordingStopAfterGameHotkey, handleHotkeyKeyDown, handleStopAfterGameHotkeyKeyDown]);
 
     // 处理日志清理阈值变化

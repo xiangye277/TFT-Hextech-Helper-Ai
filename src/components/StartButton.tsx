@@ -109,6 +109,7 @@ export const StartButton = ({variant, icon: Icon, label, onClick}: StartButtonPr
     const buttonRef = useRef<HTMLButtonElement | null>(null);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const rendererRef = useRef<StartButtonRenderer | null>(null);
+    const initialVariant = useRef(variant);
     const isPageActive = usePageActive();
 
     useEffect(() => {
@@ -116,7 +117,7 @@ export const StartButton = ({variant, icon: Icon, label, onClick}: StartButtonPr
         const canvas = canvasRef.current;
         if (!button || !canvas) return;
 
-        const renderer = new StartButtonRenderer(canvas, button, variant);
+        const renderer = new StartButtonRenderer(canvas, button, initialVariant.current);
         rendererRef.current = renderer;
         const observer = new ResizeObserver(() => renderer.resize());
         observer.observe(button);

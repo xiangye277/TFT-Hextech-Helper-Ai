@@ -16,7 +16,6 @@ import { tftWindowLocator, type ScreenRect } from "./utils/TftWindowLocator";
 import { Region } from "@nut-tree-fork/nut-js";
 import path from "path";
 import fs from "fs-extra";
-import sharp from "sharp";
 import cv from "@techstark/opencv-js";
 
 // 协议层导入
@@ -186,7 +185,6 @@ interface InspectResult {
     forgeType: ItemForgeType;
     /** 识别过程的中间结果，识别失败时用于排查 */
     cleanName: string;
-    namePng: Buffer;
 }
 
 /** 锻造器浮窗名称：文字偏暗，默认阈值 160 会丢笔画，原图（不放大）会漏字 */
@@ -232,9 +230,6 @@ class TftOperator {
 
     /** 游戏窗口左上角坐标 */
     private gameWindowRegion: SimplePoint | null = null;
-
-    /** 当前游戏模式 */
-    private tftMode: TFTMode = TFTMode.CLASSIC;
 
     /**
      * 当前赛季对应的棋子数据集
@@ -297,9 +292,6 @@ class TftOperator {
     /** 空槽匹配阈值：平均像素差值大于此值视为"有棋子占用" */
     private readonly benchEmptyDiffThreshold = 6;
 
-    /** OpenCV 是否已初始化 */
-    private isOpenCVReady = false;
-
     /** 
      * 上一次随机走位的方向
      * @description 用于实现左右交替走动，让行为更像真人
@@ -307,21 +299,6 @@ class TftOperator {
      *              'right' 表示上次走的是右边，下次应该走左边
      */
     private lastWalkSide: 'left' | 'right' = 'left';
-
-    // ========== 路径 Getter ==========
-
-
-    private get failChampionTemplatePath(): string {
-        return path.join(process.env.VITE_PUBLIC || ".", "resources/assets/images/英雄备份");
-    }
-
-    private get equipTemplatePath(): string {
-        return path.join(process.env.VITE_PUBLIC || ".", "resources/assets/images/equipment");
-    }
-
-    private get starLevelTemplatePath(): string {
-        return path.join(process.env.VITE_PUBLIC || ".", "resources/assets/images/starLevel");
-    }
 
     /** 当前模式的空槽位模板目录名（如 s18），和 TemplateLoader 读取的目录一致 */
     private get seasonTemplateDir(): string {
@@ -352,7 +329,6 @@ class TftOperator {
     private initOpenCV(): void {
         cv["onRuntimeInitialized"] = async () => {
             logger.info("[TftOperator] OpenCV (WASM) 核心模块加载完毕");
-            this.isOpenCVReady = true;
 
             // 初始化模板加载器
             await templateLoader.initialize();
@@ -511,7 +487,6 @@ class TftOperator {
                 const clockText = await recognizeStageText(clockworkRegion);
 
                 if (clockText && clockText.length > 0) {
-                    this.tftMode = TFTMode.CLOCKWORK_TRAILS;
                     const stageType = parseStageStringToEnum(clockText);
                     if (stageType !== GameStageType.UNKNOWN) {
                         return { type: stageType, stageText: clockText };
@@ -545,10 +520,7 @@ class TftOperator {
             // 3. 解析阶段字符串
             const stageType = parseStageStringToEnum(stageText);
 
-            if (stageType !== GameStageType.UNKNOWN) {
-                // logger.info(`[TftOperator] 识别阶段: [${stageText}] -> ${stageType}`);
-                this.tftMode = TFTMode.CLASSIC;
-            } else {
+            if (stageType === GameStageType.UNKNOWN) {
                 logger.warn(`[TftOperator] 无法识别当前阶段: "${stageText ?? "null"}。请检查：1. 云顶之弈是否为窗口化；2. 挂机期间是否手动改过窗口大小；3. 游戏窗口是否被其他窗口遮挡。"`);
             }
 
@@ -605,7 +577,7 @@ class TftOperator {
                 logger.debug(`[商店槽位 ${i}] 识别成功 -> ${tftUnit.displayName} (${tftUnit.price}费)`);
                 shopUnits.push(tftUnit);
             } else {
-                this.handleRecognitionFailure("shop", i, cleanName, processedPng);
+                this.handleRecognitionFailure("shop", i, cleanName);
                 shopUnits.push(null);
             }
         }
@@ -648,9 +620,6 @@ class TftOperator {
 
                 if (!matchResult) {
                     logger.error(`[TftOperator] ${slotName} 槽位识别失败`);
-                    // 【已注释】保存装备栏识别失败的截图到本地，用于排查问题
-                    // await this.saveFailedImage("equip", slotName, targetMat, 3);
-
                     // 有装备但认不出来，用占位补上。装备栏是紧凑排列的，直接跳过会让后面的装备序号前移，
                     // 拖装备时就会拖到前一格。占位不在装备数据里，策略层会当成不可穿戴的道具跳过
                     resultEquips.push({
@@ -733,7 +702,7 @@ class TftOperator {
             if (polls >= FORGE_CHECK_AFTER_POLLS) {
                 const forgeType = await checkForge();
                 if (forgeType !== ItemForgeType.NONE) {
-                    return { tftUnit: null, forgeType, cleanName: '', namePng: Buffer.alloc(0) };
+                    return { tftUnit: null, forgeType, cleanName: '' };
                 }
             }
 
@@ -808,7 +777,7 @@ class TftOperator {
             mat.delete();
         }
 
-        return { tftUnit: chessData[cleanName] ?? null, cleanName, namePng };
+        return { tftUnit: chessData[cleanName] ?? null, cleanName };
     }
 
     /**
@@ -990,7 +959,7 @@ class TftOperator {
             }
 
             // 右键点击槽位显示详细信息
-            const { tftUnit, forgeType, cleanName, namePng } = await this.inspectUnit(
+            const { tftUnit, forgeType, cleanName } = await this.inspectUnit(
                 clickPoint,
                 `备战席槽位 ${benchSlot.slice(-1)}`,
                 chessData,
@@ -1028,7 +997,7 @@ class TftOperator {
                     benchUnits.push(this.createForgeBenchUnit(benchSlot, forgeType, chessData));
                 } else {
                     // 英雄和锻造器都识别失败，说明是误识别（空槽位被误判为有棋子）
-                    this.handleRecognitionFailure("bench", benchSlot.slice(-1), cleanName, namePng);
+                    this.handleRecognitionFailure("bench", benchSlot.slice(-1), cleanName);
                     benchUnits.push(null);
                     
                     // 归位小小英雄：右键点击空槽位会导致小小英雄走过去，影响后续识别
@@ -1090,7 +1059,7 @@ class TftOperator {
 
             // 右键点击槽位显示详细信息
             const clickPoint = fightBoardUnitPoint[boardSlot as keyof typeof fightBoardUnitPoint];
-            const { tftUnit, cleanName, namePng } = await this.inspectUnit(clickPoint, `棋盘槽位 ${boardSlot}`, chessData);
+            const { tftUnit, cleanName } = await this.inspectUnit(clickPoint, `棋盘槽位 ${boardSlot}`, chessData);
 
             if (tftUnit) {
                 // 识别星级
@@ -1115,7 +1084,7 @@ class TftOperator {
                 });
             } else {
                 // 识别失败
-                this.handleRecognitionFailure("board", boardSlot, cleanName, namePng);
+                this.handleRecognitionFailure("board", boardSlot, cleanName);
                 boardUnits.push(null);
 
                 // 归位小小英雄：右键点击空格子会导致小小英雄走上棋盘，影响后续识别
@@ -1855,13 +1824,11 @@ class TftOperator {
      * @param type 识别类型 (shop/bench)
      * @param slot 槽位标识
      * @param recognizedName 识别到的名称
-     * @param imageBuffer 截图 Buffer
      */
     private handleRecognitionFailure(
         type: "shop" | "bench" | "board",
         slot: string | number,
-        recognizedName: string | null,
-        imageBuffer: Buffer
+        recognizedName: string | null
     ): void {
         if (recognizedName === "empty") {
             logger.debug(`[${type}槽位 ${slot}] 识别为空槽位`);
@@ -1869,42 +1836,6 @@ class TftOperator {
             logger.warn(`[${type}槽位 ${slot}] 匹配到模板但名称未知: ${recognizedName}`, true);
         } else {
             logger.warn(`[${type}槽位 ${slot}] 识别失败`, true);
-            // 【已注释】保存识别失败的截图到本地，用于排查问题
-            // const filename = `fail_${type}_slot_${slot}_${Date.now()}.png`;
-            // fs.writeFileSync(path.join(this.failChampionTemplatePath, filename), imageBuffer);
-            //logger.warn(`[${type}槽位 ${slot}] 识别失败，兜底判定为空槽位`);
-        }
-    }
-
-    /**
-     * 保存识别失败的图片
-     * @param type 类型标识
-     * @param slot 槽位标识
-     * @param mat OpenCV Mat 对象
-     * @param channels 通道数
-     */
-    private async saveFailedImage(
-        type: string,
-        slot: string,
-        mat: cv.Mat,
-        channels: 3 | 4
-    ): Promise<void> {
-        try {
-            const fileName = `${type}_${slot}_${Date.now()}.png`;
-            const pngBuffer = await sharp(mat.data, {
-                raw: {
-                    width: mat.cols,
-                    height: mat.rows,
-                    channels,
-                },
-            })
-                .png()
-                .toBuffer();
-
-            fs.writeFileSync(path.join(this.equipTemplatePath, fileName), pngBuffer);
-            logger.info(`[TftOperator] 已保存失败样本: ${fileName}`);
-        } catch (e) {
-            logger.error(`[TftOperator] 保存失败样本出错: ${e}`);
         }
     }
 

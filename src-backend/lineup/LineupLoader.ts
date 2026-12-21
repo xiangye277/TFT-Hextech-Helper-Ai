@@ -150,7 +150,7 @@ class LineupLoader {
                 // 验证棋子名称是否存在于数据集中
                 // champion.name 已经是 ChampionKey 类型，但 JSON 解析时是 string
                 // 所以这里仍需验证实际值是否有效
-                if (!chessData[champion.name]) {
+                if (!Object.prototype.hasOwnProperty.call(chessData, champion.name)) {
                     errors.push(`[${stageKey}] 未知棋子: ${champion.name}`);
                 }
                 

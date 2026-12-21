@@ -1,4 +1,4 @@
-import {app, BrowserWindow, ipcMain, shell, net, dialog} from 'electron'
+import {app, BrowserWindow, ipcMain, shell, net, dialog, screen as electronScreen} from 'electron'
 import 'source-map-support/register';
 import path from "path";
 import fs from "fs";
@@ -71,7 +71,7 @@ function checkNativeModules(): { success: boolean; failedModules: string[] } {
 // 正常模块导入（在原生模块检查后进行）
 // ============================================================================
 import LCUConnector from "../src-backend/lcu/utils/LcuConnector.ts";
-import LCUManager, { LcuEventUri, LCUWebSocketMessage } from "../src-backend/lcu/LCUManager.ts";
+import LCUManager, { LCUWebSocketMessage } from "../src-backend/lcu/LCUManager.ts";
 import GameConfigHelper from "../src-backend/utils/GameConfigHelper.ts";
 import {IpcChannel} from "./protocol.ts";
 import {logger} from "../src-backend/utils/Logger.ts";
@@ -314,7 +314,6 @@ function createOverlayWindow(gameWindowInfo: { left: number; top: number; width:
     }
 
     // 获取 DPI 缩放因子（物理像素 → 逻辑像素的转换）
-    const { screen: electronScreen } = require('electron');
     const primaryDisplay = electronScreen.getPrimaryDisplay();
     const scaleFactor = primaryDisplay.scaleFactor;
 
@@ -417,8 +416,8 @@ function createWindow() {
 
     const debouncedSaveBounds = debounce(() => {
         // 核心！我们只在 "正常" 状态下才保存
-        if (!win?.isMaximized() && !win?.isFullScreen()) {
-            settingsStore.set('window.bounds', win?.getBounds());
+        if (win && !win.isDestroyed() && !win.isMaximized() && !win.isFullScreen()) {
+            settingsStore.set('window.bounds', win.getBounds());
         }
     }, 500)
 
@@ -471,6 +470,7 @@ function createWindow() {
         // __dirname 在打包后指向 out/main/，而 index.html 在 out/renderer/ 目录
         win.loadFile(path.join(__dirname, '../renderer/index.html'))
     }
+    return win;
 }
 
 // Quit when all windows are closed, except on macOS. There, it's common
@@ -618,8 +618,8 @@ app.whenReady().then(async () => {
     // debug 参数：开发模式下发送到调试端点，不记录真实数据
     analyticsManager.init(is.dev);
 
-    createWindow()  //  创建窗口
-    init()  //  执行LCU相关函数
+    const mainWindow = createWindow();
+    init(mainWindow);
     registerHandler()
     
     // 注册浮窗回调（让后端状态机代码可以通过 OverlayBridge 控制浮窗）
@@ -650,12 +650,12 @@ app.whenReady().then(async () => {
     }
 })
 
-function init() {
+function init(mainWindow: BrowserWindow) {
     //  云顶之弈设置的备份/恢复（设置文件在 %LOCALAPPDATA%TFTSaved，和 LOL 安装目录无关）
     GameConfigHelper.init()
 
     //  初始化Logger
-    logger.init(win)
+    logger.init(mainWindow)
     // 根据保存的设置初始化日志级别
     const logMode = settingsStore.get('logMode')
     logger.setMinLevel(logMode === 'DETAILED' ? 'debug' : 'info')
@@ -753,12 +753,12 @@ function registerHandler() {
         }
     });
     //  游戏设置备份
-    ipcMain.handle(IpcChannel.CONFIG_BACKUP, async (event) => GameConfigHelper.backup())
-    ipcMain.handle(IpcChannel.CONFIG_RESTORE, async (event) => GameConfigHelper.restore())
+    ipcMain.handle(IpcChannel.CONFIG_BACKUP, async () => GameConfigHelper.backup())
+    ipcMain.handle(IpcChannel.CONFIG_RESTORE, async () => GameConfigHelper.restore())
     //  海克斯核心科技
-    ipcMain.handle(IpcChannel.HEX_START, async (event) => hexService.start())
-    ipcMain.handle(IpcChannel.HEX_STOP, async (event) => hexService.stop())
-    ipcMain.handle(IpcChannel.HEX_GET_STATUS, async (event) => hexService.isRunning)
+    ipcMain.handle(IpcChannel.HEX_START, async () => hexService.start())
+    ipcMain.handle(IpcChannel.HEX_STOP, async () => hexService.stop())
+    ipcMain.handle(IpcChannel.HEX_GET_STATUS, async () => hexService.isRunning)
     //  TFT相关操作
     /** 调试面板选的是不是发条鸟模式，null 表示没选过，跟随主页的模式 */
     let debugClockwork: boolean | null = null;
@@ -793,21 +793,21 @@ function registerHandler() {
             tftOperator.setDebugMode(null);
         }
     };
-    ipcMain.handle(IpcChannel.TFT_BUY_AT_SLOT, async (event, slot: number) => withTftWindow(() => tftOperator.buyAtSlot(slot)))
-    ipcMain.handle(IpcChannel.TFT_GET_SHOP_INFO, async (event) => withTftWindow(() => tftOperator.getShopInfo()))
-    ipcMain.handle(IpcChannel.TFT_GET_EQUIP_INFO, async (event) => withTftWindow(() => tftOperator.getEquipInfo()))
-    ipcMain.handle(IpcChannel.TFT_GET_BENCH_INFO, async (event) => withTftWindow(() => tftOperator.getBenchInfo()))
-    ipcMain.handle(IpcChannel.TFT_GET_FIGHT_BOARD_INFO, async (event) => withTftWindow(() => tftOperator.getFightBoardInfo()))
+    ipcMain.handle(IpcChannel.TFT_BUY_AT_SLOT, async (_event, slot: number) => withTftWindow(() => tftOperator.buyAtSlot(slot)))
+    ipcMain.handle(IpcChannel.TFT_GET_SHOP_INFO, async () => withTftWindow(() => tftOperator.getShopInfo()))
+    ipcMain.handle(IpcChannel.TFT_GET_EQUIP_INFO, async () => withTftWindow(() => tftOperator.getEquipInfo()))
+    ipcMain.handle(IpcChannel.TFT_GET_BENCH_INFO, async () => withTftWindow(() => tftOperator.getBenchInfo()))
+    ipcMain.handle(IpcChannel.TFT_GET_FIGHT_BOARD_INFO, async () => withTftWindow(() => tftOperator.getFightBoardInfo()))
     ipcMain.handle(IpcChannel.TFT_SURRENDER, async () => withTftWindow(() => tftOperator.surrender()))
     ipcMain.handle(IpcChannel.TFT_EQUIP_RANDOM_FOR_DEBUG, async () => withTftWindow(() => tftOperator.equipRandomForDebug()))
-    ipcMain.handle(IpcChannel.TFT_GET_LEVEL_INFO, async (event) => withTftWindow(() => tftOperator.getLevelInfo()))
-    ipcMain.handle(IpcChannel.TFT_GET_COIN_COUNT, async (event) => withTftWindow(() => tftOperator.getCoinCount()))
-    ipcMain.handle(IpcChannel.TFT_GET_LOOT_ORBS, async (event) => withTftWindow(() => tftOperator.getLootOrbs()))
-    ipcMain.handle(IpcChannel.TFT_GET_STAGE_INFO, async (event) => withTftWindow(() => tftOperator.getGameStage()))
-    ipcMain.handle(IpcChannel.TFT_SAVE_STAGE_SNAPSHOTS, async (event) => withTftWindow(() => tftOperator.saveStageSnapshots()))
-    ipcMain.handle(IpcChannel.TFT_TEST_SAVE_BENCH_SLOT_SNAPSHOT, async (event) => withTftWindow(() => tftOperator.saveBenchSlotSnapshots()))
-    ipcMain.handle(IpcChannel.TFT_TEST_SAVE_FIGHT_BOARD_SLOT_SNAPSHOT, async (event) => withTftWindow(() => tftOperator.saveFightBoardSlotSnapshots()))
-    ipcMain.handle(IpcChannel.TFT_TEST_SAVE_QUIT_BUTTON_SNAPSHOT, async (event) => withTftWindow(() => tftOperator.saveQuitButtonSnapshot()))
+    ipcMain.handle(IpcChannel.TFT_GET_LEVEL_INFO, async () => withTftWindow(() => tftOperator.getLevelInfo()))
+    ipcMain.handle(IpcChannel.TFT_GET_COIN_COUNT, async () => withTftWindow(() => tftOperator.getCoinCount()))
+    ipcMain.handle(IpcChannel.TFT_GET_LOOT_ORBS, async () => withTftWindow(() => tftOperator.getLootOrbs()))
+    ipcMain.handle(IpcChannel.TFT_GET_STAGE_INFO, async () => withTftWindow(() => tftOperator.getGameStage()))
+    ipcMain.handle(IpcChannel.TFT_SAVE_STAGE_SNAPSHOTS, async () => withTftWindow(() => tftOperator.saveStageSnapshots()))
+    ipcMain.handle(IpcChannel.TFT_TEST_SAVE_BENCH_SLOT_SNAPSHOT, async () => withTftWindow(() => tftOperator.saveBenchSlotSnapshots()))
+    ipcMain.handle(IpcChannel.TFT_TEST_SAVE_FIGHT_BOARD_SLOT_SNAPSHOT, async () => withTftWindow(() => tftOperator.saveFightBoardSlotSnapshots()))
+    ipcMain.handle(IpcChannel.TFT_TEST_SAVE_QUIT_BUTTON_SNAPSHOT, async () => withTftWindow(() => tftOperator.saveQuitButtonSnapshot()))
     
     // 阵容相关
     ipcMain.handle(IpcChannel.LINEUP_GET_ALL, async (_event, season?: string) => {

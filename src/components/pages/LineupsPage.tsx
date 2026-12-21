@@ -229,6 +229,22 @@ const PageWrapper = styled.div<{ theme: ThemeType }>`
   text-align: left;
 `;
 
+/** 等级配置：等级数字、key、是否必填 */
+const LEVEL_CONFIG = [
+    { level: 4, key: 'level4', required: true },
+    { level: 5, key: 'level5', required: true },
+    { level: 6, key: 'level6', required: true },
+    { level: 7, key: 'level7', required: true },
+    { level: 8, key: 'level8', required: true },
+    { level: 9, key: 'level9', required: false },
+    { level: 10, key: 'level10', required: false },
+];
+
+function championBorder(theme: ThemeType, cost?: number) {
+    const palette: Readonly<Partial<Record<number, string>>> = theme.colors.championCost;
+    return (cost === undefined ? undefined : palette[cost]) ?? theme.colors.championCost.default;
+}
+
 // 阵容卡片容器（垂直列表布局）
 const LineupsList = styled.div`
   display: flex;
@@ -702,12 +718,7 @@ const ChampionAvatar = styled.div<{ $isCore: boolean; $cost?: number; $rotateX?:
   /* border: 2px solid ${props => props.$isCore ? '#FFD700' : props.theme.colors.border}; */
   
   /* 根据英雄费用显示不同颜色的边框 */
-  border: 2.5px solid ${props => {
-      const cost = props.$cost;
-      // @ts-ignore
-      const color = props.theme.colors.championCost[cost];
-      return color || props.theme.colors.championCost.default;
-  }};
+  border: 2.5px solid ${props => championBorder(props.theme, props.$cost)};
   
   background-color: ${props => props.theme.colors.elementBg};
 
@@ -849,12 +860,7 @@ const SmallChampionAvatar = styled.div<{ $cost?: number; theme: ThemeType }>`
   height: 40px;
   border-radius: 4px;
   overflow: hidden;
-  border: 2px solid ${props => {
-    const cost = props.$cost;
-    // @ts-ignore
-    const color = props.theme.colors.championCost[cost];
-    return color || props.theme.colors.championCost.default;
-  }};
+  border: 2px solid ${props => championBorder(props.theme, props.$cost)};
   background-color: ${props => props.theme.colors.elementBg};
 `;
 
@@ -2046,16 +2052,6 @@ const LineupsPage: React.FC = () => {
     /** 装备浮窗中临时选择的装备（最多 3 个） */
     const [tempEquips, setTempEquips] = useState<string[]>([]);
 
-    /** 等级配置：等级数字、key、是否必填 */
-    const LEVEL_CONFIG = [
-        { level: 4, key: 'level4', required: true },
-        { level: 5, key: 'level5', required: true },
-        { level: 6, key: 'level6', required: true },
-        { level: 7, key: 'level7', required: true },
-        { level: 8, key: 'level8', required: true },
-        { level: 9, key: 'level9', required: false },
-        { level: 10, key: 'level10', required: false },
-    ];
 
     /**
      * 按费用分组当前赛季的所有棋子

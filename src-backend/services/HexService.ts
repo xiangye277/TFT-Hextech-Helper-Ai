@@ -352,7 +352,7 @@ export class HexService {
             }
         } finally {
             // 收尾工作
-            this.currentState = await new EndState().action(signal);
+            this.currentState = await new EndState().action();
             this.abortController = null;
         }
     }

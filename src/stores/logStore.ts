@@ -86,9 +86,14 @@ class LogStore {
         }
     }
 
-    /**
-     * 从后端刷新日志清理阈值
-     */
+    dispose() {
+        this.ipcCleanup?.();
+        this.ipcCleanup = null;
+        this.initialized = false;
+        this.listeners.clear();
+    }
+
+    /** 从后端刷新日志清理阈值 */
     async refreshThreshold(): Promise<void> {
         try {
             const threshold = await window.lineup?.getLogAutoCleanThreshold();
@@ -207,3 +212,4 @@ class LogStore {
 
 // 导出单例实例
 export const logStore = new LogStore();
+import.meta.hot?.dispose(() => logStore.dispose());

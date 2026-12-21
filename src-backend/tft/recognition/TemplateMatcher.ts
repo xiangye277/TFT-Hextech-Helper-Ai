@@ -5,11 +5,8 @@
  */
 
 import cv from "@techstark/opencv-js";
-import path from "path";
-import fs from "fs-extra";
-import sharp from "sharp";
 import {logger} from "../../utils/Logger";
-import {IdentifiedEquip, EquipCategory, EQUIP_CATEGORY_PRIORITY, LootOrb, LootOrbType} from "../types";
+import {IdentifiedEquip, EQUIP_CATEGORY_PRIORITY, LootOrb, LootOrbType} from "../types";
 import { getCurrentEquipData } from "../../TFTInfo/SeasonRegistry";
 import {templateLoader} from "./TemplateLoader";
 
@@ -80,13 +77,6 @@ export class TemplateMatcher {
     private static instance: TemplateMatcher;
 
     private constructor() {
-    }
-
-    // ========== 路径 Getter ==========
-
-    /** 星级识别失败图片保存路径 (运行时获取，确保 VITE_PUBLIC 已设置) */
-    private get starLevelFailPath(): string {
-        return path.join(process.env.VITE_PUBLIC || ".", "resources/assets/images/starLevel");
     }
 
     /**
@@ -373,10 +363,6 @@ export class TemplateMatcher {
                 );
             }
 
-            // 【已注释】星级识别失败时保存图片到本地，用于排查问题
-            // TODO: 我擦，这里居然星级的RGB没反转
-            // this.saveFailedStarLevelImage(targetMat);
-
             return -1;
         } catch (e) {
             logger.error(`[TemplateMatcher] 星级匹配出错: ${e}`);
@@ -384,45 +370,6 @@ export class TemplateMatcher {
         } finally {
             mask.delete();
             resultMat.delete();
-        }
-    }
-
-    /**
-     * 保存星级识别失败的图片
-     * @description 将识别失败的图片保存到本地，方便排查问题
-     * @param mat 目标图像
-     */
-    private async saveFailedStarLevelImage(mat: cv.Mat): Promise<void> {
-        try {
-            // 确保目录存在 (使用 getter 在运行时获取路径)
-            const savePath = this.starLevelFailPath;
-            fs.ensureDirSync(savePath);
-
-            // 生成带时间戳的文件名
-            const timestamp = Date.now();
-            const filename = `fail_star_${timestamp}.png`;
-            const filePath = path.join(savePath, filename);
-
-            // 将 Mat 转换为 PNG 并保存
-            // Mat 数据格式：RGBA 或 RGB
-            const channels = mat.channels();
-            const width = mat.cols;
-            const height = mat.rows;
-
-            // 创建 sharp 实例并保存
-            await sharp(Buffer.from(mat.data), {
-                raw: {
-                    width,
-                    height,
-                    channels: channels as 1 | 2 | 3 | 4,
-                },
-            })
-                .png()
-                .toFile(filePath);
-
-            logger.info(`[TemplateMatcher] 星级识别失败图片已保存: ${filePath}`);
-        } catch (e) {
-            logger.error(`[TemplateMatcher] 保存星级失败图片出错: ${e}`);
         }
     }
 
@@ -508,7 +455,7 @@ export class TemplateMatcher {
             cv.matchTemplate(searchMat, scaledTemplate, resultMat, cv.TM_CCOEFF_NORMED, mask);
 
             // 循环查找所有超过阈值的匹配点
-            while (true) {
+            for (;;) {
                 const { maxVal, maxLoc } = cv.minMaxLoc(resultMat, mask);
                 if (maxVal < MATCH_THRESHOLDS.LOOT_ORB[orbType]) break;
 
