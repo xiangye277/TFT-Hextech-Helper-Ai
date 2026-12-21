@@ -1,4 +1,4 @@
 {
   "extends": "./tsconfig.json",
-  "include": ["electron", "src-backend", "electron.vite.config.ts", "tests"]
+  "include": ["src/vite-env.d.ts", "electron", "src-backend", "electron.vite.config.ts", "tests"]
 }

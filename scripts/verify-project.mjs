@@ -32,9 +32,11 @@ function checkBundle() {
     requireFile('out/preload/preload.cjs');
     for (const path of ['out/renderer/index.html', 'out/renderer/overlay/overlay.html']) {
         const file = requireFile(path);
-        const html = readFileSync(file, 'utf8');
+        const html = readFileSync(file, 'utf8').replace(/<!--[\s\S]*?-->/g, '');
         const refs = [...html.matchAll(/(?:src|href)="(\.[^"]+\.(?:js|css))"/g)];
-        if (!refs.some(([, ref]) => ref.endsWith('.js'))) throw new Error(`缺少脚本入口：${path}`);
+        const entry = /<script\b(?=[^>]*\stype="module")[^>]*\ssrc="(\.[^"]+\.js)"[^>]*>/i.exec(html);
+        if (!entry) throw new Error(`缺少脚本入口：${path}`);
+        requireFile(resolve(dirname(file), entry[1]));
         for (const [, ref] of refs) requireFile(resolve(dirname(file), ref));
         console.log(`${path}：已检查 ${refs.length} 个本地脚本和样式引用`);
     }
