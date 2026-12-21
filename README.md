@@ -21,7 +21,7 @@
 ![OpenCV](https://img.shields.io/badge/OpenCV.js-5C3EE8?style=for-the-badge&logo=opencv&logoColor=white)
 ![Tesseract](https://img.shields.io/badge/Tesseract.js-1A1A1A?style=for-the-badge&logo=tesseract&logoColor=white)
 ![Windows](https://img.shields.io/badge/Platform-Windows%2010%2F11-0078D4?style=for-the-badge&logo=windows11&logoColor=white)
-![Node](https://img.shields.io/badge/Node.js-20%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![Node](https://img.shields.io/badge/Node.js-22.12%2B-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 
 <br>
 
@@ -83,7 +83,7 @@
 | 项目 | 要求 |
 |:--|:--|
 | 🖥️ 系统 | Windows 10/11 x64 |
-| 🟢 Node.js | **20 或更高版本**（CI 使用 Node 20） |
+| 🟢 Node.js | 推荐 22.12+ 或 24 LTS，质量检查使用 22.x |
 | 📦 包管理 | npm（随 Node.js 安装） |
 | 🌿 Git | 需支持 `git submodule` |
 | 🛡️ 权限 | 运行应用时**必须以管理员身份运行** |
@@ -104,7 +104,8 @@ npm install
 
 # ③ 常用命令
 npm run dev           # 开发模式启动 Electron
-npm run typecheck     # tsc --noEmit（当前只覆盖部分源码，见 docs/DEVELOPMENT.md）
+npm run verify        # 子模块、离线测试、lint、类型检查、生产构建和入口校验
+npm run typecheck     # Electron、后端、渲染层和测试
 npm run lint          # ESLint 检查
 npm run build         # typecheck + electron-vite 构建到 out/
 npm run dist:win      # 打包 Windows 安装包 / 便携版到 release/
@@ -180,7 +181,7 @@ git commit -m "chore: 更新资源子模块"
 > [!NOTE]
 > 以下内容为公开可核对的现状声明，相关代码修复尚未合入；改进顺序见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
-- 🧪 **没有自动化测试**：主程序目前没有 `test` 脚本，`typecheck` 仅覆盖 `src/`，不覆盖 `src-backend/`。
+- 🧪 **回归范围**：`npm test` 用仓内图片检查金币模板回退，覆盖余额无效时的停止与恢复。尚未覆盖完整对局、停止与重启竞态。见 [Agent 开发约定](AGENTS.md)。
 - 📦 **没有 Release 产物**：请从源码构建；应用内“检查更新”指向本仓库 Release，在发布产物前会提示检查失败。
 - 🧱 **数据契约缺口**：阶段棋子配置仅含 `name/isCore/position`（缺 `starTarget/items`），推荐装备只在 `finalComp` 且未被策略层消费，`augments` 字段全量缺省。
 - 🖥️ **平台范围**：运行流程依赖 Windows PowerShell、`tasklist`、Windows 日志路径与管理员权限；macOS / Linux 仅有打包配置，运行链路**未验证**。

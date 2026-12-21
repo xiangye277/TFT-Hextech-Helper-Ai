@@ -78,7 +78,7 @@ TFT-Hextech-Helper-Ai/
 ├── src-backend/                     # 后端（纯 Node/Electron 主进程侧）
 │   ├── services/
 │   │   ├── HexService.ts            # 状态机引擎（启动/停止/主循环/定时停止/统计）
-│   │   ├── StrategyService.ts       # 策略大脑（3,920 行）
+│   │   ├── StrategyService.ts       # 阶段调度与策略
 │   │   ├── GameStageMonitor.ts      # 阶段轮询 + 战斗检测 + 发条鸟死亡轮询
 │   │   ├── GameStateManager.ts      # 游戏状态快照（内存）
 │   │   └── index.ts
@@ -86,7 +86,7 @@ TFT-Hextech-Helper-Ai/
 │   │   ├── IdleState.ts / StartState.ts / LobbyState.ts
 │   │   ├── GameLoadingState.ts / GameRunningState.ts / EndState.ts
 │   │   └── IState.ts
-│   ├── TftOperator.ts               # 游戏识别 + 鼠标操作统一入口（2,546 行）
+│   ├── TftOperator.ts               # 游戏识别与操作入口
 │   ├── TFTProtocol.ts               # 阶段/模式枚举、点位与区域常量（S17 及以前）
 │   ├── TFTProtocolS18.ts            # S18/S19 虚幻客户端点位与区域
 │   ├── TFTInfo/
@@ -120,6 +120,8 @@ TFT-Hextech-Helper-Ai/
 │
 ├── scripts/                         # 数据/模板转换与生成脚本（*.cjs / verify_hud_digits.mjs）
 ├── markdown/                        # README 引用的截图
+├── tests/                            # Vitest 离线回归
+├── .github/workflows/quality.yml    # Windows 质量检查
 ├── .github/workflows/release.yml    # tag 触发的多平台构建与 Release
 ├── electron-builder.yml             # 打包配置
 ├── package.json / package-lock.json / LICENSE / CHANGELOG.md / NOTICE.md
@@ -227,7 +229,7 @@ while (true) {
 - 单例；`GameStateSnapshot` 字段：`benchUnits`（9 槽）、`boardUnits`（28 槽 = 4×7）、`shopUnits`（5 槽）、`equipments`、`level`、`currentXp`、`totalXp`、`gold`、`timestamp`。
 - `GameProgress`：`currentStage`、`currentStageType`、`hasFirstPvpOccurred`、`isGameRunning`、`gameStartTime`。
 - 60+ 个读写方法：整体替换/局部更新快照、查库存/空位、增删装备、移动棋子（`moveBenchToBoard`、`moveBoardToBench`、`moveBoardToBoard`）、金币增减、升级经验、开局/结束/重置等。
-- **现状**：快照字段只有值，没有识别置信度或“无效/缺失”标记；`refreshGameState` 对识别失败的金币用 `gold ?? 0` 写入，会把失败伪装成 0。
+- **快照语义**：`refreshGameState()` 先清除旧快照。只有同一代采集获得有效金币和完整商店槽位并完成扫描后才发布快照。金额 `0` 有效。用 `getSnapshotSync()` 判断是否有本轮状态，不要用 `getGold()` 的默认值推断识别成功。
 
 ### 5.2 GameStageMonitor（阶段监视器）
 
@@ -239,7 +241,7 @@ while (true) {
 
 ### 5.3 StrategyService（决策大脑）
 
-- 单例 `strategyService`，3,920 行；`subscribe()` 监听 `stageChange` 与 `fightingStart`，`unsubscribe()` 取消。
+- 单例 `strategyService`；`subscribe()` 监听 `stageChange` 与 `fightingStart`，`unsubscribe()` 取消。
 - 阵容选择状态：`NOT_INITIALIZED → PENDING → LOCKED`；`initialize(mode)` 读取用户选中的阵容，单套直接锁定，多套在 2-1 前保持 PENDING，2-1 用 `matchAndLockLineup()` 按匹配分数锁定。
 
 ```mermaid
@@ -287,15 +289,15 @@ flowchart TD
 | `getGameStage()` | 阶段文本（OCR / 数字模板兜底） | 否 |
 | `getShopInfo()` | 商店 5 槽棋子（OCR + 模板） | 否 |
 | `getEquipInfo()` | 装备栏 | 否 |
-| `getLevelInfo()` / `getCoinCount()` | 等级/经验、金币（HUD 读取，数字模板兜底） | 否（金币失败兜底例外，见下） |
+| `getLevelInfo()` / `getCoinCount()` | 等级、经验、金币（OCR 与同帧模板回退） | 金币读取不发送输入 |
 | `getBenchInfo()` | 备战席 9 槽（逐槽悬停/右键 + 识别） | 是 |
 | `getFightBoardInfo()` | 棋盘 28 槽 | 是 |
 | `getLootOrbs()` | 战利品球（模板匹配） | 否 |
 | `getStreak()`、`isPlayAgainButtonVisible()`、`isExitGameButtonVisible()` 等 | 连胜/连败、结算/退出/再玩一次按钮 | 否 |
 
 - 操作类方法：`buyAtSlot(slot)`、`refreshShop()`、`buyExperience()`、`sellUnit()`、`moveBenchToBoard()`、`moveBoardToBench()`、`moveBoardToBoard()`、`equipToBoardUnit()`、`surrender()`、`clickPlayAgainButton()`、`clickExitGameButton()`、`bringGameWindowToFront()`、`openItemForge()`、`identifyForgeEquipments()` 等。需要鼠标的识别与操作必须串行执行。
-- **金币识别兜底（现状）**：`getCoinCount()` 先调用 `readHud("coin")`；失败时记录警告，点击一次 `hexSlot.SLOT_2`（可能是海克斯弹窗遮挡）并调用 `buyAtSlot(3)` 关闭可能的遮挡，再重试读取。识别失败时执行点击属于**已知风险点**：在非预期界面下可能误点（参见 `docs/SECURITY.md` 与 `docs/ROADMAP.md` 第一优先级）。
-- 调试/诊断方法：`saveStageSnapshots`、`saveBenchSlotSnapshots`、`saveFightBoardSlotSnapshots`、`saveFailedImage`、`equipRandomForDebug`、`setDebugMode`。
+- **金币失败路径**：`getCoinCount()` 返回 `null`，不点击关闭遮挡。`readShopWithGold()` 把商店和余额作为一组读取。失败时不启动后续操作。商店重读失败会清空本轮快照，跳过买卖和收尾操作。无法撤销识别前已经发生的选择或刷新。
+- 调试/诊断方法：`saveStageSnapshots`、`saveBenchSlotSnapshots`、`saveFightBoardSlotSnapshots`、`equipRandomForDebug`、`setDebugMode`。
 
 ### 6.2 识别子模块（`src-backend/tft/recognition/`）
 
@@ -395,11 +397,12 @@ interface ChampionConfig { name: ChampionKey; isCore: boolean; starTarget: 1|2|3
 | `dev` | `chcp 65001 && electron-vite dev` |
 | `build` | `npm run typecheck && electron-vite build` |
 | `typecheck` | `tsc --noEmit` |
+| `test` / `verify` | Vitest 回归 / 从子模块到产物的本地检查 |
 | `lint` | `eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0` |
 | `pack` / `dist` / `dist:win` / `dist:mac` / `dist:linux` | `electron-vite build` + `electron-builder` 对应目标 |
 
 - **入口**：`electron.vite.config.ts` 指定 `main: electron/main.ts → out/main/index.js`、`preload: electron/preload.ts → out/preload/preload.cjs`、`renderer` 根为 `src/`，双入口 `src/index.html` 与 `src/overlay/overlay.html`；别名 `@ → src`、`@mui/styled-engine → @mui/styled-engine-sc`。`out/` 已提交过构建产物。
-- **类型检查覆盖**：`tsconfig.json` 的 `include` 只有 `["src"]`，`src-backend/` 与 `electron/` 不在根检查范围内；`tsconfig.node.json` 覆盖 `electron/**/*.ts` 与 `electron.vite.config.*`；`tsconfig.web.json` 仍指向模板路径 `src/renderer/src/**`（仓库中不存在），实际未生效。仓库**没有** `test` 脚本或测试文件。
+- **类型检查覆盖**：根配置包含 `src`、`src-backend`、`electron`、`electron.vite.config.ts` 及 `tests`。`tsconfig.node.json` 与 `tsconfig.web.json` 继承同一组严格规则。
 - **打包**（`electron-builder.yml`）：`appId: com.wjz.tft-hextech-helper`，产物目录 `release/`；`extraResources` 把 `public/lineups`、`public/TFTInfo`、`public/GameConfig`、`public/gamePhotos`、`public/resources`、`public/icon*` 复制到打包后的 `resources/`；`asarUnpack` 解包 `sharp`、`@nut-tree-fork/**`、`uiohook-napi`；Windows `nsis` + `zip`（x64，`requireAdministrator`）；macOS `dmg`（`build/entitlements.mac.plist` 在仓库中缺失，macOS 链路未验证）；Linux `AppImage`/`deb`。
 - **发布工作流**（`.github/workflows/release.yml`）：`v*` 标签触发，矩阵 Windows/macOS/Linux，`actions/checkout@v4` 已启用 `submodules: recursive`，Node 20，`npm ci` 后构建并上传产物，最后 `softprops/action-gh-release` 创建 Release。当前仓库尚无 Release 标签与产物。
 
@@ -407,8 +410,8 @@ interface ChampionConfig { name: ChampionKey; isCore: boolean; starTarget: 1|2|3
 
 ## ⚠️ 十一、已知结构限制（摘要）
 
-1. **无自动化测试**：主程序没有测试脚本；`typecheck` 不覆盖 `src-backend/`，`tsconfig.web.json` 路径失效。
-2. **感知结果无有效性标记**：`GameStateSnapshot` 只有值，`gold ?? 0` 等兜底把识别失败混同为数值；金币识别失败会尝试点击关闭遮挡。
+1. **回归范围**：主仓已覆盖金币读取、快照失效和恢复，尚未验证完整桌面生命周期。
+2. **感知有效性**：金币失效会中止本轮。等级、经验和阶段仍缺少统一的有效性与置信度约定。
 3. **停止/重启竞态**：`HexService.stop()` 立即返回，旧循环清理在 `finally`；`sleep` 不可取消；部分定时器与监听器的清理依赖路径。
 4. **数据契约缺口**：阵容阶段配置缺 `starTarget`/`items`，`finalComp` 未被策略层使用，`augments` 无数据。
 5. **渲染层权限面偏宽**：preload 暴露原始 `ipcRenderer`，主进程部分 IPC 参数校验宽松；`sandbox: false`、无 CSP（详见 `docs/SECURITY.md`）。

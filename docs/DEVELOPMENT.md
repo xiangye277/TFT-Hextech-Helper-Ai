@@ -1,14 +1,14 @@
 # 🛠️ 开发与维护（DEVELOPMENT）
 
 > [!TIP]
-> 环境：Node.js 20+ · npm · Git（支持 submodule）· Windows 10/11 x64
+> 环境：推荐 Node.js 22.12+ · npm · Git（支持子模块）· Windows 10/11 x64
 
 **📑 章节：** [🧰 环境](#-1-环境) · [📥 获取代码](#-2-获取代码) · [⚡ 常用命令](#-3-常用命令packagejson) · [🗂️ 仓库布局](#-4-仓库布局要点) · [🧬 数据与模板维护](#-5-数据与模板维护) · [📦 构建与发布](#-6-构建与发布) · [🤝 贡献约定](#-7-贡献约定)
 
 
 ## 🧰 1. 环境
 
-- **Node.js 20+** 与 npm（CI 使用 Node 20；本地 22/24 亦可）
+- 推荐 Node.js 22.12+ 或 24 LTS。质量检查使用 22.x，既有发布工作流使用 20.x。
 - Git（需要支持 submodule）
 - Windows 10/11 x64 运行构建出的 Electron 应用
 - 可选：Python（仅用于阅读文档脚本产物，不是构建依赖）
@@ -32,12 +32,16 @@ GitHub 网页的 **Download ZIP 不包含子模块**（`public/TFTInfo`、`publi
 | `npm install` | 安装依赖（`postinstall` 执行 `electron-builder install-app-deps`，原生模块按 Electron ABI 重建） |
 | `npm run dev` | 开发模式启动（`chcp 65001 && electron-vite dev`） |
 | `npm run build` | `typecheck` + `electron-vite build`（产物 `out/`） |
-| `npm run typecheck` | `tsc --noEmit`；注意根 `tsconfig.json` 的 `include` 只有 `src`，**不覆盖 `src-backend/`** |
+| `npm run typecheck` | 严格检查 Electron、后端、渲染层、Vite 配置和测试 |
+| `npm test` | Vitest 离线回归。测试使用真实 OpenCV 与仓内图片，不连接游戏 |
+| `npm run verify` | 校验子模块锁定版本、测试、lint、构建及主进程、预加载和两个渲染入口 |
 | `npm run lint` | `eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0` |
 | `npm run pack` | 构建 + `electron-builder --dir` |
 | `npm run dist:win` / `dist:mac` / `dist:linux` / `dist` | 构建安装包/便携包到 `release/` |
 
-- 目前**没有** `npm test` 脚本；提交改动前请至少运行 `npm run typecheck` 与 `npm run lint`，并手动验证受影响的对局流程。
+- **只跑离线验收**：在新的递归检出中执行 `npm ci --ignore-scripts --no-audit --no-fund`，再执行 `npm run verify`。该安装不下载 Electron 桌面运行时，也不重建原生模块。运行桌面程序前需单独按上表正常安装。
+- `npm run verify` 要求 Git 可用、子模块已初始化且受跟踪内容与主仓锁定提交一致。先保留自己的更改，确认 `git submodule status` 后再更新。`out/` 是本地生成目录，不再跟踪旧入口文件。
+- `tests/coin-read.test.ts` 使用 `public/gamePhotos/S18` 与数字模板验证回退。`scripts/verify_hud_digits.mjs` 是另一项可选检查，依赖未入库的 F3 本地样本，不计入离线通过项。
 - 应用内调试：仅开发版注册 `F3` 窗口截图（`public/resources/debug/tft_window_snapshots/`，已在 `.gitignore` 忽略）；调试页默认隐藏，由设置项 `showDebugPage` 控制。
 
 ## 🗂️ 4. 仓库布局要点
@@ -79,4 +83,4 @@ git submodule update --remote public/TFTInfo public/resources public/GameConfig
 - 不提交 `node_modules/`、`out/`、`release/`、日志、崩溃日志、本地截图目录与任何密钥/令牌。
 - 文档与 Markdown 使用 LF；生成的 `src-backend/TFTInfo/*.ts` 请通过脚本更新，不手改生成区间。
 - 修改 IPC 频道时同步更新 `electron/protocol.ts`、`electron/main.ts`、`electron/preload.ts` 与 `public/ARCHITECTURE.md` 的频道统计。
-- 提交前自查：`npm run typecheck`（已知不覆盖 `src-backend/`）、`npm run lint`、手测对应模式/赛季流程；不要加入反检测或绕过反作弊相关内容。
+- 提交前执行 `npm run verify`，按 [Agent 开发约定](../AGENTS.md) 记录基线和剩余风险。涉及真实客户端的验收单独授权、单独记录。不要加入反检测或绕过反作弊的功能。
