@@ -1,652 +1,412 @@
-# TFT-Hextech-Helper 架构逻辑梳理
+# TFT-Hextech-Helper-Ai 架构说明
 
-> 本文档梳理项目的整体架构、模块职责和运行流程，帮助理解代码逻辑。
+> 本文档依据当前 `main` 分支源码整理，描述已经存在的模块、职责与运行流程；尚未合入的规划见 [`docs/ROADMAP.md`](../docs/ROADMAP.md)。
+> 阅读约定：`路径` 相对仓库根；本仓库已把 `public/TFTInfo`、`public/resources`、`public/GameConfig` 拆为 git submodule（见 `README.md` 与 `NOTICE.md`）。
 
 ---
 
-## 一、项目整体架构
+## 一、整体架构
 
 ```
-┌────────────────────────────────────────────────────────────────────┐
-│                         Electron 应用                              │
-├──────────────────────────┬─────────────────────────────────────────┤
-│      渲染进程 (React)     │              主进程 (Node.js)           │
-│                          │                                         │
-│  ┌──────────────────┐    │    ┌─────────────────────────────────┐  │
-│  │   HomePage.tsx   │    │    │         main.ts                 │  │
-│  │   LineupPage.tsx │◄───┼───►│    (IPC Handler 注册)           │  │
-│  │   SettingsPage   │    │    └─────────────┬───────────────────┘  │
-│  └──────────────────┘    │                  │                      │
-│           │              │                  ▼                      │
-│           │              │    ┌─────────────────────────────────┐  │
-│           │              │    │        src-backend/             │  │
-│           ▼              │    │  ┌─────────┐  ┌──────────────┐  │  │
-│  ┌──────────────────┐    │    │  │ States  │  │  Services    │  │  │
-│  │   preload.ts     │    │    │  │ (状态机) │  │ (服务层)     │  │  │
-│  │  (API 桥接层)    │────┼────│  └────┬────┘  └──────┬───────┘  │  │
-│  │                  │    │    │       │             │           │  │
-│  │  window.hex      │    │    │       ▼             ▼           │  │
-│  │  window.tft      │    │    │  ┌─────────────────────────┐    │  │
-│  │  window.lcu      │    │    │  │     TftOperator         │    │  │
-│  │  window.lineup   │    │    │  │   (游戏操作接口层)       │    │  │
-│  └──────────────────┘    │    │  └─────────────────────────┘    │  │
-│                          │    └─────────────────────────────────┘  │
-└──────────────────────────┴─────────────────────────────────────────┘
+┌─────────────────────────────────────────────────────────────────────┐
+│                       Electron 32 应用                              │
+├────────────────────────────────┬────────────────────────────────────┤
+│      渲染进程 (React 18)        │           主进程 (Node.js)          │
+│                                │                                    │
+│  主窗口 (src/index.html)        │   electron/main.ts                  │
+│   ├─ HomePage / LineupsPage    │    ├─ 主窗口（无边框自绘标题栏）      │
+│   ├─ SettingsPage / DebugPage  │    ├─ 对局浮窗 overlayWindow        │
+│   └─ KeepAlivePages 懒加载保活  │    ├─ 65 个 ipcMain.handle          │
+│                                │    ├─ 窗口/快捷键/截图调试工具       │
+│  浮窗 (src/overlay/overlay.html)│    └─ IPC 注册到 src-backend         │
+│        └─ OverlayApp           │                 │                    │
+│            ▲                   │                 ▼                    │
+│            │ contextBridge     │   ┌──────────────────────────────┐  │
+│   electron/preload.ts ─────────┼──►│        src-backend           │  │
+│   （12 个 window 全局对象）     │   │  状态机 states/              │  │
+│                                │   │  服务 services/              │  │
+│                                │   │  操作 TftOperator            │  │
+│                                │   │  识别 tft/recognition        │  │
+│                                │   │  客户端 lcu/ + 日志 + 窗口   │  │
+│                                │   └──────────┬───────────────────┘  │
+└────────────────────────────────┴──────────────┼──────────────────────┘
+                                                ▼
+                   游戏客户端（TFT 虚幻客户端）、本地日志、本机 2999 接口、
+                   LCU / SGP 接口、GitHub Releases、GA4 统计等
 ```
+
+| 层 | 技术 |
+|---|---|
+| 桌面框架 | Electron `^32.1.2`（渲染 `sandbox: false`，preload 为 CJS） |
+| 构建 | electron-vite `^4.0.1` + Vite `^7.2.2` + Rollup |
+| 前端 | React 18、react-router-dom 7（Hash 路由）、MUI 7 + styled-components、自建轻量 stores |
+| 图像 / OCR | `@techstark/opencv-js` 4.12、`tesseract.js` 6、`sharp` 0.34 |
+| 输入模拟 | `@nut-tree-fork/nut-js` 4.2（鼠标）；`uiohook-napi` 1.5（全局快捷键钩子） |
+| 存储 / 网络 | `electron-store` 11、`axios`、`ws` |
 
 ---
 
 ## 二、目录结构
 
 ```
-TFT-Hextech-Helper/
-├── electron/                      # Electron 主进程
-│   ├── main.ts                    # 主进程入口，IPC Handler 注册
-│   ├── preload.ts                 # 预加载脚本，暴露 API 给渲染进程
-│   └── protocol.ts                # IPC 通信频道枚举定义
+TFT-Hextech-Helper-Ai/
+├── electron/                        # Electron 主进程
+│   ├── main.ts                      # 入口：窗口、IPC、快捷键、更新检查、截图调试
+│   ├── preload.ts                   # contextBridge 暴露 12 个全局对象
+│   └── protocol.ts                  # IpcChannel 枚举（74 个频道）
 │
-├── src/                           # 前端 React 应用
+├── src/                             # 渲染进程 React 应用
+│   ├── index.html / main.tsx        # 主窗口入口
+│   ├── overlay/overlay.html         # 对局浮窗入口（OverlayApp）
+│   ├── Router.tsx / constants/routes.ts
 │   ├── components/
-│   │   └── pages/
-│   │       ├── HomePage.tsx       # 主页（启动/停止按钮）
-│   │       ├── LineupPage.tsx     # 阵容选择页
-│   │       └── SettingsPage.tsx   # 设置页
-│   └── stores/                    # 前端状态管理
+│   │   ├── pages/{HomePage,LineupsPage,SettingsPage,DebugPage,ErrorPage}.tsx
+│   │   ├── MainLayout.tsx、Sidebar.tsx、TitleBar.tsx、KeepAlivePages.tsx
+│   │   ├── StartButton.tsx、LogPanel.tsx、FirstLaunchModal.tsx、HextechDialog.tsx
+│   │   └── toast/…
+│   ├── stores/{settingsStore,logStore}.ts
+│   ├── hooks/usePageActive.ts
+│   ├── assets/{backgrounds,modes,splash}/  # 界面图片
+│   └── styles/、constants/、overlay/
 │
-├── src-backend/                   # 后端核心逻辑
-│   ├── states/                    # 状态机状态类
-│   │   ├── IState.ts              # 状态接口
-│   │   ├── IdleState.ts           # 空闲状态
-│   │   ├── StartState.ts          # 启动状态
-│   │   ├── LobbyState.ts          # 大厅状态
-│   │   ├── GameLoadingState.ts    # 游戏加载状态
-│   │   ├── GameStageState.ts      # 游戏阶段状态（核心循环）
-│   │   └── EndState.ts            # 结束状态
-│   │
-│   ├── services/                  # 服务层
-│   │   ├── HexService.ts          # 状态机引擎（主循环）
-│   │   └── StrategyService.ts     # 策略服务（决策大脑）
-│   │
-│   ├── tft/                       # TFT 游戏识别模块
-│   │   ├── OcrService.ts          # OCR 文字识别
-│   │   ├── ScreenCapture.ts       # 屏幕截图
-│   │   ├── TemplateLoader.ts      # 模板加载器
-│   │   ├── TemplateMatcher.ts     # 模板匹配
-│   │   └── MouseController.ts     # 鼠标控制
-│   │
-│   ├── lcu/                       # LOL 客户端 API
-│   │   └── LCUManager.ts          # LCU REST + WebSocket
-│   │
-│   ├── lineup/                    # 阵容配置
-│   │   ├── LineupLoader.ts        # 阵容加载器
-│   │   └── LineupTypes.ts         # 阵容类型定义
-│   │
-│   ├── TftOperator.ts             # TFT 操作器（统一接口）
-│   ├── TFTProtocol.ts             # 游戏协议（坐标、数据）
-│   └── utils/                     # 工具类
-│       ├── Logger.ts              # 日志
-│       ├── SettingsStore.ts       # 配置存储
-│       └── HelperTools.ts         # 辅助函数
+├── src-backend/                     # 后端（纯 Node/Electron 主进程侧）
+│   ├── services/
+│   │   ├── HexService.ts            # 状态机引擎（启动/停止/主循环/定时停止/统计）
+│   │   ├── StrategyService.ts       # 策略大脑（3,920 行）
+│   │   ├── GameStageMonitor.ts      # 阶段轮询 + 战斗检测 + 发条鸟死亡轮询
+│   │   ├── GameStateManager.ts      # 游戏状态快照（内存）
+│   │   └── index.ts
+│   ├── states/                      # 状态机状态（IState 接口）
+│   │   ├── IdleState.ts / StartState.ts / LobbyState.ts
+│   │   ├── GameLoadingState.ts / GameRunningState.ts / EndState.ts
+│   │   └── IState.ts
+│   ├── TftOperator.ts               # 游戏识别 + 鼠标操作统一入口（2,546 行）
+│   ├── TFTProtocol.ts               # 阶段/模式枚举、点位与区域常量（S17 及以前）
+│   ├── TFTProtocolS18.ts            # S18/S19 虚幻客户端点位与区域
+│   ├── TFTInfo/
+│   │   ├── SeasonRegistry.ts        # 赛季注册中心（CURRENT_SEASON = 'S19'）
+│   │   ├── chess.ts / equip.ts / trait.ts   # 各赛季生成映射（棋子/装备/羁绊）
+│   │   └── （原始数据在子模块 public/TFTInfo）
+│   ├── tft/
+│   │   ├── recognition/{ScreenCapture,OcrService,TemplateLoader,TemplateMatcher,HudDigits}.ts
+│   │   ├── input/MouseController.ts
+│   │   ├── utils/{GameStageParser,SurrenderSchedule}.ts
+│   │   └── types.ts / index.ts
+│   ├── lcu/
+│   │   ├── LCUManager.ts            # LCU REST + WebSocket 事件
+│   │   ├── TftSgpApi.ts             # SGP 排队接口
+│   │   ├── InGameApi.ts             # 本机 2999 Live Client Data
+│   │   └── utils/{LCUProtocols,LcuConnector}.ts
+│   ├── lineup/{LineupLoader,LineupTypes,index}.ts
+│   ├── utils/                       # TftWindowLocator、TftLogWatcher、SettingsStore、
+│   │                                # GlobalHotkeyManager、AnalyticsManager、GameConfigHelper、
+│   │                                # ToastBridge、OverlayBridge、CrashLogger、Logger 等
+│   └── types/AppTypes.ts            # 日志模式等无依赖类型
 │
-└── public/                        # 静态资源
-    └── resources/
-        ├── lineups/               # 阵容配置 JSON
-        └── assets/images/         # 模板图片
+├── public/
+│   ├── ARCHITECTURE.md              # 本文档
+│   ├── lineups/                     # 78 套阵容 JSON（S4/S16/S17/S18/S19）
+│   ├── gamePhotos/                  # 开发/识别参考截图
+│   ├── icon*、*.svg                 # 图标与构建资源
+│   ├── TFTInfo/                     # [submodule] 各赛季原始数据导出
+│   ├── resources/                   # [submodule] 模板图片、tessdata 等
+│   └── GameConfig/                  # [submodule] 客户端配置预设
+│
+├── scripts/                         # 数据/模板转换与生成脚本（*.cjs / verify_hud_digits.mjs）
+├── markdown/                        # README 引用的截图
+├── .github/workflows/release.yml    # tag 触发的多平台构建与 Release
+├── electron-builder.yml             # 打包配置
+├── package.json / package-lock.json / LICENSE / CHANGELOG.md / NOTICE.md
+├── tsconfig.json / tsconfig.node.json / tsconfig.web.json
+└── docs/{ROADMAP,SECURITY,DEVELOPMENT}.md
 ```
 
 ---
 
-## 三、状态机流程图
+## 三、进程、窗口与 IPC
 
-### 3.1 状态转换全景图
+### 3.1 主进程（`electron/main.ts`）
 
-```
-                              ┌─────────────┐
-                              │  IdleState  │ ◄─────────────────────┐
-                              │   (空闲)    │                       │
-                              └──────┬──────┘                       │
-                                     │ start()                      │
-                                     ▼                              │
-                              ┌─────────────┐                       │
-                              │ StartState  │                       │
-                              │   (启动)    │                       │
-                              └──────┬──────┘                       │
-                                     │                              │
-                    ┌────────────────┼────────────────┐             │
-                    │ (未在游戏中)   │ (已在游戏中)   │             │
-                    ▼                │                ▼             │
-             ┌─────────────┐         │         ┌─────────────┐      │
-             │ LobbyState  │         │         │GameLoading  │      │
-             │   (大厅)    │         │         │   State     │      │
-             └──────┬──────┘         │         └──────┬──────┘      │
-                    │                │                │             │
-         ┌──────────┴──────────┐     │                │             │
-         │ (匹配成功)          │     │                │             │
-         ▼                     │     │                │             │
-  ┌─────────────┐              │     │                │             │
-  │GameLoading  │              │     │                │             │
-  │   State     │◄─────────────┘     │                │             │
-  │  (加载中)   │                    │                │             │
-  └──────┬──────┘                    │                │             │
-         │ (加载完成)                │                │             │
-         ▼                           │                │             │
-  ┌─────────────┐                    │                │             │
-  │ GameStage   │◄───────────────────┴────────────────┘             │
-  │   State     │                                                   │
-  │ (游戏阶段)  │ ◄──┐                                              │
-  └──────┬──────┘    │ (循环执行策略)                               │
-         │           │                                              │
-         └───────────┘                                              │
-         │ (游戏结束)                                               │
-         ▼                                                          │
-  ┌─────────────┐                                                   │
-  │  EndState   │───────────────────────────────────────────────────┘
-  │   (结束)    │
-  └─────────────┘
-```
+- 创建主窗口：`frame: false`（标题栏由 `src/components/TitleBar.tsx` 自绘）、`preload` 指向 `out/preload/preload.cjs`、`sandbox: false`，窗口位置/大小记忆在 `settingsStore.window.bounds`（默认 `1024×600`）。
+- 创建对局浮窗 `overlayWindow`：透明、无边框、`focusable: false`、`skipTaskbar: true`、宽度 160，由 `OVERLAY_*` 频道控制显示/更新/关闭。
+- `setWindowOpenHandler`：渲染层触发的 `http(s)` 新窗口一律交给系统浏览器，`deny` 在应用内打开新窗口。
+- 启动参数含 `disable-gpu-sandbox`；`electron-builder.yml` 为 Windows 安装包声明 `requestedExecutionLevel: requireAdministrator`。
+- 负责的 IPC：hex 启停/状态、TFT 操作与调试、阵容读写、设置读写、LCU 通用请求、快捷键、定时停止、统计、版本检查、浮窗、窗口控制、开发版截图调试等。
 
-### 3.2 各状态职责
+### 3.2 预加载与 IPC 频道
 
-| 状态 | 文件 | 职责 |
-|------|------|------|
-| `IdleState` | `states/IdleState.ts` | 待命状态，等待用户点击"启动" |
-| `StartState` | `states/StartState.ts` | 初始化检查、备份游戏配置、检测是否已在游戏中 |
-| `LobbyState` | `states/LobbyState.ts` | 创建房间、开始匹配、监听对局事件、自动接受匹配 |
-| `GameLoadingState` | `states/GameLoadingState.ts` | 轮询检测游戏是否加载完成 |
-| `GameStageState` | `states/GameStageState.ts` | **核心**：识别当前阶段，调用策略服务执行决策 |
-| `EndState` | `states/EndState.ts` | 清理工作、恢复游戏配置、重置策略服务 |
+`electron/preload.ts` 通过 `contextBridge.exposeInMainWorld` 暴露 **12 个全局对象**：
+
+| 全局对象 | 说明 |
+|---|---|
+| `ipcRenderer` | 直接暴露原始 `ipcRenderer`（`on/off/send/invoke`） |
+| `ipc` | 对 `on/off/send/invoke` 的薄封装 |
+| `config` | 客户端配置备份/恢复 |
+| `hex` | 启停挂机、状态、快捷键触发、本局结束后停止、定时停止 |
+| `tft` | 调试/识别/操作入口（`buyAtSlot`、`getShopInfo`、`getBenchInfo`、`getFightBoardInfo`、`getEquipInfo`、`getLevelInfo`、`getCoinCount`、`getLootOrbs`、`getStageInfo`、`surrender`、`setDebugClockwork` 等） |
+| `lineup` | 阵容列表/详情/选中 ID/自建保存删除，以及 TFT 模式、日志模式、自动清理阈值读写 |
+| `util` | 快捷键、管理员权限查询、版本、检查更新 |
+| `debugTools` | 开发版截图调试（F3） |
+| `windowControls` | 自绘标题栏的最小化/最大化/关闭/状态监听 |
+| `stats` | 统计数据读取与更新推送 |
+| `settings` | 设置读写（`settingsGet` / `settingsSet`） |
+| `lcu` | LCU 连接状态、召唤师信息与若干封装请求 |
+
+`electron/protocol.ts` 的 `IpcChannel` 共 **74** 个频道：**65** 个由 `ipcMain.handle` 处理，**9** 个是主进程 → 渲染进程的单向推送（`SHOW_TOAST`、`STATS_UPDATED`、`LCU_CONNECT`、`LCU_DISCONNECT`、`HEX_TOGGLE_TRIGGERED`、`HEX_STOP_AFTER_GAME_TRIGGERED`、`HEX_SCHEDULED_STOP_TRIGGERED`、`WINDOW_MAXIMIZED_CHANGED`、`DEBUG_SCREENSHOT_TAKEN`）；`OVERLAY_UPDATE_PLAYERS` 同时有 handler 与推送。
+
+> 安全相关的现状（原始 `ipcRenderer` 暴露、`sandbox: false`、无 CSP 等）汇总在 [`docs/SECURITY.md`](../docs/SECURITY.md)。
 
 ---
 
-## 四、服务层架构
+## 四、状态机（`src-backend/states/`）
 
-### 4.1 HexService（状态机引擎）
+### 4.1 状态转换
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│                       HexService                            │
-│                    (状态机引擎/主循环)                       │
-├─────────────────────────────────────────────────────────────┤
-│  属性:                                                      │
-│  - currentState: IState          // 当前状态               │
-│  - abortController: AbortController  // 用于停止循环        │
-│  - isRunning: boolean            // 运行标志               │
-├─────────────────────────────────────────────────────────────┤
-│  方法:                                                      │
-│  - start()     → 启动主循环                                │
-│  - stop()      → 停止主循环（通过 AbortController）         │
-│  - getStatus() → 获取当前运行状态                          │
-├─────────────────────────────────────────────────────────────┤
-│  主循环 runMainLoop(signal):                               │
-│                                                             │
-│    while (true) {                                          │
-│        signal.throwIfAborted();  // 检查停止信号           │
-│        nextState = await currentState.action(signal);      │
-│        currentState = nextState;                           │
-│        await sleep(2000);                                  │
-│    }                                                       │
-└─────────────────────────────────────────────────────────────┘
+```mermaid
+stateDiagram-v2
+    [*] --> IdleState
+    IdleState --> StartState : hexService.start()
+    StartState --> GameLoadingState : 已在游戏中（SGP 查询或日志）
+    StartState --> LobbyState : 未在对局中
+    LobbyState --> GameLoadingState : 匹配成功并连上游戏服务器
+    LobbyState --> LobbyState : 排队被取消（重新排队）
+    LobbyState --> StartState : 排队超时 / 客户端退出
+    LobbyState --> EndState : 用户停止（取消排队）
+    GameLoadingState --> GameRunningState : 场景加载完成（presentation_ready）
+    GameLoadingState --> LobbyState : 对局未进成
+    GameLoadingState --> StartState : 客户端退出
+    GameLoadingState --> EndState : 加载被中断
+    GameRunningState --> LobbyState : 对局正常结束
+    GameRunningState --> StartState : 对局中客户端退出
+    GameRunningState --> EndState : 用户停止 / 本局结束后停止触发
+    EndState --> IdleState
 ```
 
-### 4.2 StrategyService（策略服务/决策大脑）
+| 状态 | 文件 | 当前职责 |
+|---|---|---|
+| `IdleState` | `states/IdleState.ts` | 返回自身；仅作为初始/空闲态 |
+| `StartState` | `states/StartState.ts` | 把游戏客户区调整为 1280×720（失败抛错终止）；启动日志监听；查询是否已在对局 |
+| `LobbyState` | `states/LobbyState.ts` | 等客户端空闲、离开结算界面（点“再玩一次”）、选队列（带重试）、开始匹配、等对局开始（接受对局） |
+| `GameLoadingState` | `states/GameLoadingState.ts` | 等日志出现 `InGame` 与 `presentation_ready`；`tftOperator.init()` 定位窗口并校验尺寸 |
+| `GameRunningState` | `states/GameRunningState.ts` | 启动策略服务与阶段监视器，等待对局结束/客户端退出/用户停止；管理浮窗与发条鸟死亡处理 |
+| `EndState` | `states/EndState.ts` | `strategyService.reset()`、停止日志监听、恢复窗口大小，返回 `IdleState` |
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        StrategyService                              │
-│                       (策略服务/决策大脑)                            │
-├─────────────────────────────────────────────────────────────────────┤
-│  状态管理:                                                          │
-│  - currentLineup: LineupConfig       // 当前锁定的阵容              │
-│  - candidateLineups: LineupConfig[]  // 候选阵容列表                │
-│  - selectionState: LineupSelectionState  // 阵容选择状态            │
-│  - currentLevel: number              // 当前人口等级                │
-│  - targetChampionNames: Set<string>  // 目标棋子名称集合            │
-│  - stageSnapshot: GameStateSnapshot  // 游戏状态快照                │
-├─────────────────────────────────────────────────────────────────────┤
-│  阵容选择状态枚举:                                                   │
-│  - NOT_INITIALIZED  → 未初始化                                      │
-│  - PENDING          → 待定中（多阵容等待匹配）                       │
-│  - LOCKED           → 已锁定                                        │
-├─────────────────────────────────────────────────────────────────────┤
-│  核心方法:                                                          │
-│  - initialize()           → 初始化，加载用户选中的阵容              │
-│  - executeStrategy(stage) → 根据游戏阶段执行对应策略                │
-│  - matchAndLockLineup()   → 匹配并锁定最佳阵容                      │
-│  - refreshStageSnapshot() → 刷新游戏状态快照                        │
-├─────────────────────────────────────────────────────────────────────┤
-│  阶段处理方法:                                                      │
-│  - handleEarlyGame() → 前期策略（1-1 ~ 1-3，阵容未锁定）            │
-│  - handlePve()       → PVE 阶段（打野怪 + 捡球）                    │
-│  - handlePvp()       → PVP 阶段（核心运营）                         │
-│  - handleCarousel()  → 选秀阶段                                     │
-│  - handleAugment()   → 海克斯选择阶段                               │
-└─────────────────────────────────────────────────────────────────────┘
-```
+### 4.2 HexService（引擎）
 
-### 4.3 阵容选择流程
+- 单例 `hexService`；持有 `abortController`、`currentState`、定时停止定时器、会话统计。
+- `start()`：校验是否重复启动；非发条鸟模式下要求至少选中一套阵容；创建 `AbortController`，`currentState = new StartState()`，异步启动 `runMainLoop()` 立即返回。
+- 主循环：
 
-```
-                    ┌─────────────────────┐
-                    │   initialize()      │
-                    │  读取用户选中阵容   │
-                    └──────────┬──────────┘
-                               │
-              ┌────────────────┴────────────────┐
-              │                                 │
-              ▼                                 ▼
-     ┌─────────────────┐              ┌─────────────────┐
-     │  只有 1 个阵容   │              │  有多个候选阵容  │
-     └────────┬────────┘              └────────┬────────┘
-              │                                 │
-              ▼                                 ▼
-     ┌─────────────────┐              ┌─────────────────┐
-     │   直接锁定      │              │  进入 PENDING   │
-     │ LOCKED 状态     │              │     状态        │
-     └─────────────────┘              └────────┬────────┘
-                                               │
-                                               ▼
-                                      ┌─────────────────┐
-                                      │ 前期 PVE 阶段   │
-                                      │ handleEarlyGame │
-                                      │ 随机买牌+升星   │
-                                      └────────┬────────┘
-                                               │
-                                               ▼
-                                      ┌─────────────────┐
-                                      │ 第一个 PVP 阶段 │
-                                      │matchAndLockLineup│
-                                      │ 匹配最佳阵容    │
-                                      └────────┬────────┘
-                                               │
-                                               ▼
-                                      ┌─────────────────┐
-                                      │   锁定阵容      │
-                                      │  LOCKED 状态    │
-                                      └─────────────────┘
-```
-
----
-
-## 五、TftOperator（游戏操作层）
-
-### 5.1 职责概览
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                         TftOperator                                 │
-│                    (TFT 游戏操作统一接口)                            │
-├─────────────────────────────────────────────────────────────────────┤
-│  识别功能:                                                          │
-│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐     │
-│  │ getGameStage()  │  │ getShopInfo()   │  │ getBenchInfo()  │     │
-│  │ 识别游戏阶段    │  │ 识别商店棋子    │  │ 识别备战席棋子  │     │
-│  │ (OCR)          │  │ (OCR+模板匹配)  │  │ (右键+OCR)      │     │
-│  └─────────────────┘  └─────────────────┘  └─────────────────┘     │
-│                                                                     │
-│  ┌─────────────────┐  ┌─────────────────┐  ┌─────────────────┐     │
-│  │getFightBoardInfo│  │ getEquipInfo()  │  │ getLevelInfo()  │     │
-│  │ 识别棋盘棋子    │  │ 识别装备栏      │  │ 识别等级经验    │     │
-│  │ (右键+OCR)      │  │ (模板匹配)      │  │ (OCR)          │     │
-│  └─────────────────┘  └─────────────────┘  └─────────────────┘     │
-├─────────────────────────────────────────────────────────────────────┤
-│  操作功能:                                                          │
-│  ┌─────────────────┐  ┌─────────────────┐                          │
-│  │ buyAtSlot(n)    │  │ getLootOrbs()   │                          │
-│  │ 购买商店棋子    │  │ 检测战利品球    │                          │
-│  │ (双击)          │  │ (模板匹配)      │                          │
-│  └─────────────────┘  └─────────────────┘                          │
-├─────────────────────────────────────────────────────────────────────┤
-│  依赖的子模块 (src-backend/tft/):                                   │
-│  - OcrService        → OCR 文字识别                                │
-│  - ScreenCapture     → 屏幕截图                                    │
-│  - TemplateLoader    → 模板图片加载                                │
-│  - TemplateMatcher   → OpenCV 模板匹配                             │
-│  - MouseController   → 鼠标操作 (nut-js)                           │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-### 5.2 识别方法对比
-
-| 方法 | 是否操作鼠标 | 识别技术 | 可否并行 |
-|------|-------------|----------|---------|
-| `getGameStage()` | ❌ | OCR | ✅ |
-| `getShopInfo()` | ❌ | OCR + 模板匹配 | ✅ |
-| `getEquipInfo()` | ❌ | 模板匹配 | ✅ |
-| `getLevelInfo()` | ❌ | OCR | ✅ |
-| `getCoinCount()` | ⚠️ 失败时点击 | OCR | ✅ |
-| `getBenchInfo()` | ✅ 右键点击 | OCR + 模板匹配 | ❌ |
-| `getFightBoardInfo()` | ✅ 右键点击 | OCR + 模板匹配 | ❌ |
-
-> **注意**：需要操作鼠标的方法必须串行执行！
-
-### 5.3 金币识别兜底机制
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│                    getCoinCount() 金币识别                   │
-└─────────────────────────────────────────────────────────────┘
-                            │
-                            ▼
-              ┌───────────────────────────┐
-              │ 截图 + OCR 识别金币区域    │
-              └───────────────────────────┘
-                            │
-                            ▼
-              ┌───────────────────────────┐
-              │ 结果是纯数字?              │
-              └───────────────────────────┘
-                     │            │
-                    是            否 (可能有弹窗遮挡)
-                     │            │
-                     ▼            ▼
-              ┌──────────┐  ┌─────────────────────────┐
-              │ 返回数字  │  │ dismissOverlay()        │
-              └──────────┘  │ 点击 SHOP_SLOT_3        │
-                            │ 关闭遮挡弹窗             │
-                            └─────────────────────────┘
-                                        │
-                                        ▼
-                            ┌─────────────────────────┐
-                            │ 重新截图 + OCR          │
-                            └─────────────────────────┘
-                                        │
-                                        ▼
-                            ┌───────────────────────────┐
-                            │ 成功? 返回数字 : 返回 null │
-                            └───────────────────────────┘
-```
-
-> **设计说明**：游戏中有时会弹出事件/奖励弹窗遮挡金币区域，导致 OCR 识别失败。
-> 此时通过点击商店槽位 3（中间位置）来关闭弹窗，然后重试识别。
-
----
-
-## 六、IPC 通信架构
-
-### 6.1 通信流程
-
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                          渲染进程 (React)                           │
-│                                                                     │
-│    const result = await window.hex.start();                        │
-│                              │                                      │
-│                              ▼                                      │
-│    ┌─────────────────────────────────────────────────────────────┐ │
-│    │                    preload.ts                                │ │
-│    │  ipcRenderer.invoke(IpcChannel.HEX_START)                   │ │
-│    └─────────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────────┘
-                               │
-                               │ IPC (进程间通信)
-                               ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                          主进程 (Node.js)                           │
-│                                                                     │
-│    ┌─────────────────────────────────────────────────────────────┐ │
-│    │                      main.ts                                 │ │
-│    │  ipcMain.handle(IpcChannel.HEX_START, () => {               │ │
-│    │      return hexService.start();                              │ │
-│    │  });                                                         │ │
-│    └─────────────────────────────────────────────────────────────┘ │
-│                              │                                      │
-│                              ▼                                      │
-│    ┌─────────────────────────────────────────────────────────────┐ │
-│    │                    HexService                                │ │
-│    │                    StrategyService                           │ │
-│    │                    TftOperator                               │ │
-│    └─────────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────────────┘
-```
-
-### 6.2 IPC 频道分类
-
-| 分类 | 频道 | 说明 |
-|------|------|------|
-| **核心控制** | `HEX_START`, `HEX_STOP`, `HEX_GET_STATUS` | 启动/停止自动下棋 |
-| **TFT 操作** | `TFT_BUY_AT_SLOT`, `TFT_GET_SHOP_INFO`, ... | 游戏操作接口 |
-| **LCU 客户端** | `LCU_CONNECT`, `LCU_REQUEST`, ... | LOL 客户端 API |
-| **阵容管理** | `LINEUP_GET_ALL`, `LINEUP_SET_SELECTED_IDS`, ... | 阵容配置 |
-| **配置** | `CONFIG_BACKUP`, `CONFIG_RESTORE` | 游戏配置备份/恢复 |
-
-### 6.3 暴露给前端的 API
-
-```typescript
-// preload.ts 暴露的 API 对象
-
-window.hex = {
-    start: () => Promise<boolean>,
-    stop: () => Promise<void>,
-    getStatus: () => Promise<HexStatus>
+```ts
+while (true) {
+    signal.throwIfAborted();
+    const nextState = await this.currentState.action(signal);
+    if (nextState === null) break;
+    this.currentState = nextState;
+    await sleep(200);            // STATE_TRANSITION_DELAY_MS
 }
-
-window.tft = {
-    buyAtSlot: (slot: number) => Promise<void>,
-    getShopInfo: () => Promise<TFTUnit[]>,
-    getBenchInfo: () => Promise<BenchUnit[]>,
-    getFightBoardInfo: () => Promise<BoardUnit[]>,
-    getEquipInfo: () => Promise<IdentifiedEquip[]>,
-    getLevelInfo: () => Promise<LevelInfo>
-}
-
-window.lcu = {
-    connect: () => Promise<boolean>,
-    request: (method, path, body?) => Promise<any>,
-    // ... 更多 LCU API
-}
-
-window.lineup = {
-    getAll: () => Promise<LineupConfig[]>,
-    getById: (id: string) => Promise<LineupConfig>,
-    getSelectedIds: () => Promise<string[]>,
-    setSelectedIds: (ids: string[]) => Promise<void>
-}
+// catch: AbortError 记日志并上报 hex_stop；其他错误记 logger.error
+// finally: this.currentState = await new EndState().action(signal); this.abortController = null;
 ```
+
+- `stop()`：累加本次运行时长、清理定时停止、`abortController.abort("user stop")` 并立即返回；真正的清理在 `runMainLoop` 的 `finally` 中完成。**这意味着 `stop()` 返回时旧循环可能仍在执行 `action()`**，属于已知的退出/重启竞态来源（见 `docs/SECURITY.md` 与 `docs/ROADMAP.md`）。
+- 其他：`stopAfterCurrentGame`（本局结束后停止）、`setScheduledStop("HH:mm")`（到点后把 `stopAfterCurrentGame` 置 true 并推送前端）、`getStatistics()`（会话局数/累计局数/运行秒数）、`recordGameCompleted()`（写 `settingsStore` 并报 GA）。
 
 ---
 
-## 七、游戏阶段循环详解
+## 五、服务层（`src-backend/services/`）
 
-### 7.1 GameStageState 主循环
+### 5.1 GameStateManager（内存状态）
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                     GameStageState.action()                         │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ 1. 首次进入时初始化策略服务                                  │   │
-│  │    if (!isStrategyInitialized) {                            │   │
-│  │        strategyService.initialize();                        │   │
-│  │    }                                                        │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                              │                                      │
-│                              ▼                                      │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ 2. 识别当前游戏阶段                                          │   │
-│  │    const stage = await tftOperator.getGameStage();          │   │
-│  │                                                              │   │
-│  │    可能的结果:                                               │   │
-│  │    - PVE (打野怪)                                           │   │
-│  │    - PVP (玩家对战)                                         │   │
-│  │    - CAROUSEL (选秀)                                        │   │
-│  │    - AUGMENT (海克斯)                                       │   │
-│  │    - UNKNOWN (无法识别)                                     │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                              │                                      │
-│                              ▼                                      │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ 3. 执行对应阶段的策略                                        │   │
-│  │    await strategyService.executeStrategy(stage);            │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                              │                                      │
-│                              ▼                                      │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ 4. 等待后返回自身，继续循环                                  │   │
-│  │    await sleep(1000);                                       │   │
-│  │    return this;  // 保持在 GameStageState                   │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
+- 单例；`GameStateSnapshot` 字段：`benchUnits`（9 槽）、`boardUnits`（28 槽 = 4×7）、`shopUnits`（5 槽）、`equipments`、`level`、`currentXp`、`totalXp`、`gold`、`timestamp`。
+- `GameProgress`：`currentStage`、`currentStageType`、`hasFirstPvpOccurred`、`isGameRunning`、`gameStartTime`。
+- 60+ 个读写方法：整体替换/局部更新快照、查库存/空位、增删装备、移动棋子（`moveBenchToBoard`、`moveBoardToBench`、`moveBoardToBoard`）、金币增减、升级经验、开局/结束/重置等。
+- **现状**：快照字段只有值，没有识别置信度或“无效/缺失”标记；`refreshGameState` 对识别失败的金币用 `gold ?? 0` 写入，会把失败伪装成 0。
+
+### 5.2 GameStageMonitor（阶段监视器）
+
+- `extends EventEmitter`，单例 `gameStageMonitor`；事件：`stageChange(GameStageEvent)`、`fightingStart()`、`clockworkDead()`。
+- `start(interval)` 默认 2000 ms，`GameRunningState` 实际传入 **1000 ms**；每轮调用 `tftOperator.getGameStage()`：
+  - OCR 文本变化 → 正则解析 `^\d-\d$`；大阶段 >7 且为多位数时取最后一位（修正误识别）；重置 `isFighting`，`emit('stageChange', {stageText,type,stage,round,isNewStage})`。
+  - 随后 `checkFightingPhase()`：截取 `combatPhaseTextRegion`，用 `COMBAT_PHASE` OCR worker 识别，结果含“战斗”则进入战斗并 `emit('fightingStart')`；只检测进入战斗，新回合自动复位。
+- 发条鸟模式额外 `startClockworkDeadPoll()`：每 1000 ms 请求本机 2999 `allgamedata`，非 Bot 玩家 `isDead === true` 时 `emit('clockworkDead')`（不去重）。
+
+### 5.3 StrategyService（决策大脑）
+
+- 单例 `strategyService`，3,920 行；`subscribe()` 监听 `stageChange` 与 `fightingStart`，`unsubscribe()` 取消。
+- 阵容选择状态：`NOT_INITIALIZED → PENDING → LOCKED`；`initialize(mode)` 读取用户选中的阵容，单套直接锁定，多套在 2-1 前保持 PENDING，2-1 用 `matchAndLockLineup()` 按匹配分数锁定。
+
+```mermaid
+flowchart TD
+    A[stageChange] --> B{isGameEnded?}
+    B -- 是 --> Z[忽略]
+    B -- 否 --> C{发条鸟模式?}
+    C -- 是 --> D[handleClockworkTrailsStage]
+    C -- 否 --> E{到达定时投降回合?}
+    E -- 是 --> F[trySurrenderOnSchedule 投降]
+    E -- 否 --> G{2-1 且 PENDING?}
+    G -- 是 --> H[matchAndLockLineup]
+    G -- 否 --> I{阶段需要刷新状态?}
+    H --> I
+    I -- 是 --> J[refreshGameState 采集]
+    I -- 否 --> K[switch stage type 分发 handler]
+    J --> K
+    K --> L[EARLY_PVE/PVE/PVP/CAROUSEL/AUGMENT/STAR_GOD_*/GRAND_BLESSING/MINOR_BLESSING]
 ```
 
-### 7.2 策略执行流程 (executeStrategy)
-
-```
-                    ┌─────────────────────┐
-                    │ executeStrategy()   │
-                    │    传入: stage      │
-                    └──────────┬──────────┘
-                               │
-                               ▼
-                    ┌─────────────────────┐
-                    │ 阵容是否已锁定？    │
-                    └──────────┬──────────┘
-                               │
-              ┌────────────────┴────────────────┐
-              │ 未锁定 (PENDING)                │ 已锁定 (LOCKED)
-              ▼                                 ▼
-     ┌─────────────────┐              ┌─────────────────┐
-     │ stage == PVE ?  │              │ 刷新人口等级    │
-     └────────┬────────┘              │refreshCurrentLevel│
-              │                       └────────┬────────┘
-     ┌────────┴────────┐                       │
-     │ Yes             │ No                    │
-     ▼                 ▼                       ▼
-┌──────────┐   ┌──────────────┐       ┌─────────────────┐
-│handleEarly│   │ stage == PVP │       │ switch(stage)   │
-│  Game()  │   │    && 第一次  │       └────────┬────────┘
-│前期买牌  │   └──────┬───────┘                │
-└──────────┘          │               ┌────────┼────────┬────────┐
-                      ▼               │        │        │        │
-               ┌──────────────┐       ▼        ▼        ▼        ▼
-               │matchAndLock  │   ┌──────┐ ┌──────┐ ┌──────┐ ┌──────┐
-               │   Lineup()   │   │ PVE  │ │ PVP  │ │选秀  │ │海克斯│
-               │ 匹配锁定阵容 │   │handle│ │handle│ │handle│ │handle│
-               └──────────────┘   │ Pve  │ │ Pvp  │ │Carou-│ │Augme-│
-                                  │      │ │      │ │ sel  │ │ nt   │
-                                  └──────┘ └──────┘ └──────┘ └──────┘
-```
+- `refreshGameState()`：先 `Promise.all` 并行无鼠标操作的四项（`getShopInfo`、`getEquipInfo`、`getLevelInfo`、`getCoinCount`），再串行执行需要右键扫描的 `getBenchInfo`、`getFightBoardInfo`，最后 `gameStateManager.updateSnapshot(...)` 并在等级变化时更新目标棋子集合。
+- 阶段分发：`handleEarlyPVE`（1-1~1-4 前期买牌）、`handlePVE`（通用运营 + 捡球）、`handlePVP`（核心运营）、`handleCarousel`（选秀）、`handleAugment`（海克斯）、`handleStarGodChoose(type)`（S17 星神/恩赐阶段，S18+ 不走该分支）。
+- `onFightingStart()`：`EARLY_PVE`/`PVE` → `handlePVEFighting()`（循环拾取战利品球直到战斗结束）；`PVP`/`AUGMENT` → `handlePVPFighting()`。
+- 主要策略方法（按职责）：
+  - 购买/商店：`analyzePurchaseDecision`、`getBuyReason`、`autoBuyFromShop`、`buyAndUpdateState`、`tryBuySynergyUnitsFromShop`、`hasThreeStarCopy`。
+  - 棋盘/站位：`optimizeBoard`、`autoPlaceUnitsToEmptySlots`、`autoReplaceWeakestUnit`、`adjustPositions`、`calculateUnitScore`、`calculateSynergyScore`、`findBestPositionForUnit`。
+  - 经济/血量：`executeLevelUpStrategy`、`executeRollStrategy`、`executeRollingLoop`、`planLossStreakRoll`（连败 ≥3 且金币 >50 时按 60%/30%/10% 概率把金币 D 到 ≥50/≥30/≥10）、`getCriticalLevelTarget`。
+  - 装备：`executeEquipStrategy`、`getEquipStrategyGateDecision`、`findBestEquipmentTargetLocation`、`doesUnitMatchEquipRole`、`checkSynthesis`、`synthesizeAndEquip`、`equipItemToUnit`。
+  - 出售/清理：`sellExcessUnits`、`sellSingleTrashUnit`、`trySellTrashUnits`、`trySellForGold`。
+  - 其他：`pickUpLootOrbs`、`handleItemForges`（锻造器）、`antiAfk`（定时移动/随机走位）、`trySurrenderOnSchedule`、`handleClockworkTrailsStage`、`reset`。
+- 定时投降：`SurrenderSchedule.ts` 定义最早 `3-1`，`clampSurrenderRound` 把阶段限制在 3–7、回合限制在 1–7，旧版 `2-7` 设置整体迁移到 `3-1`。
+- **现状**：阵容 JSON 中 `finalComp` 只在渲染层（`LineupsPage`）展示，策略层未消费；`augments` 字段无任何阵容使用；阶段配置的实际字段见第八节。
 
 ---
 
-## 八、数据流向图
+## 六、操作层与识别（`src-backend/TftOperator.ts`、`src-backend/tft/`）
 
-### 8.1 阵容配置加载
+### 6.1 TftOperator（眼睛和手）
 
-```
-┌─────────────────┐
-│ public/resources│
-│   /lineups/     │
-│  *.json 文件    │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐
-│ LineupLoader    │
-│ 加载+验证配置   │
-└────────┬────────┘
-         │
-         ▼
-┌─────────────────┐     ┌─────────────────┐
-│ SettingsStore   │────►│ StrategyService │
-│ selectedLineupIds│     │ 运行时使用阵容  │
-└─────────────────┘     └─────────────────┘
-```
+- 单例 `tftOperator`；`init()` 通过 `syncWindowOrigin()` 定位游戏客户区，`startWindowSync()` 每 **500 ms** 重新读取窗口位置（窗口可拖动）；`prepareForDebug()` 供调试页使用。
+- 识别类方法：
 
-### 8.2 游戏状态快照
+| 方法 | 读取内容 | 是否操作鼠标 |
+|---|---|---|
+| `getGameStage()` | 阶段文本（OCR / 数字模板兜底） | 否 |
+| `getShopInfo()` | 商店 5 槽棋子（OCR + 模板） | 否 |
+| `getEquipInfo()` | 装备栏 | 否 |
+| `getLevelInfo()` / `getCoinCount()` | 等级/经验、金币（HUD 读取，数字模板兜底） | 否（金币失败兜底例外，见下） |
+| `getBenchInfo()` | 备战席 9 槽（逐槽悬停/右键 + 识别） | 是 |
+| `getFightBoardInfo()` | 棋盘 28 槽 | 是 |
+| `getLootOrbs()` | 战利品球（模板匹配） | 否 |
+| `getStreak()`、`isPlayAgainButtonVisible()`、`isExitGameButtonVisible()` 等 | 连胜/连败、结算/退出/再玩一次按钮 | 否 |
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                    refreshStageSnapshot()                           │
-├─────────────────────────────────────────────────────────────────────┤
-│                                                                     │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ 1. 并行执行（不需要鼠标）                                    │   │
-│  │    Promise.all([                                            │   │
-│  │        tftOperator.getShopInfo(),     // 商店              │   │
-│  │        tftOperator.getEquipInfo(),    // 装备栏            │   │
-│  │        tftOperator.getLevelInfo(),    // 等级              │   │
-│  │    ])                                                       │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                              │                                      │
-│                              ▼                                      │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ 2. 串行执行（需要鼠标操作）                                  │   │
-│  │    await tftOperator.getBenchInfo();      // 备战席         │   │
-│  │    await tftOperator.getFightBoardInfo(); // 棋盘           │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                              │                                      │
-│                              ▼                                      │
-│  ┌─────────────────────────────────────────────────────────────┐   │
-│  │ 3. 构建快照对象                                              │   │
-│  │    stageSnapshot = {                                        │   │
-│  │        benchUnits,   // 备战席 9 槽                         │   │
-│  │        boardUnits,   // 棋盘 28 槽                          │   │
-│  │        shopUnits,    // 商店 5 槽                           │   │
-│  │        equipments,   // 装备栏                              │   │
-│  │        level,        // 等级                                │   │
-│  │        timestamp,    // 时间戳                              │   │
-│  │    }                                                        │   │
-│  └─────────────────────────────────────────────────────────────┘   │
-│                                                                     │
-└─────────────────────────────────────────────────────────────────────┘
-```
+- 操作类方法：`buyAtSlot(slot)`、`refreshShop()`、`buyExperience()`、`sellUnit()`、`moveBenchToBoard()`、`moveBoardToBench()`、`moveBoardToBoard()`、`equipToBoardUnit()`、`surrender()`、`clickPlayAgainButton()`、`clickExitGameButton()`、`bringGameWindowToFront()`、`openItemForge()`、`identifyForgeEquipments()` 等。需要鼠标的识别与操作必须串行执行。
+- **金币识别兜底（现状）**：`getCoinCount()` 先调用 `readHud("coin")`；失败时记录警告，点击一次 `hexSlot.SLOT_2`（可能是海克斯弹窗遮挡）并调用 `buyAtSlot(3)` 关闭可能的遮挡，再重试读取。识别失败时执行点击属于**已知风险点**：在非预期界面下可能误点（参见 `docs/SECURITY.md` 与 `docs/ROADMAP.md` 第一优先级）。
+- 调试/诊断方法：`saveStageSnapshots`、`saveBenchSlotSnapshots`、`saveFightBoardSlotSnapshots`、`saveFailedImage`、`equipRandomForDebug`、`setDebugMode`。
+
+### 6.2 识别子模块（`src-backend/tft/recognition/`）
+
+- **ScreenCapture**：`@nut-tree-fork/nut-js` 截屏；基于 `sharp` 的 OCR 预处理：默认亮度灰度 + 阈值 160，可指定 `minChannel`（取 RGB 最小通道以去掉紧邻数字的彩色图标）与自定义阈值；输出放大 3× → 灰度 → 阈值 → 锐化 → PNG。
+- **OcrService**：`tesseract.js`，按用途分 4 种 Worker：`GAME_STAGE`（阶段数字）、`CHESS`（棋子中文名，字符白名单按当前赛季切换）、`LEVEL`（等级/经验）、`COMBAT_PHASE`（“战斗环节”）；懒加载、复用。
+- **TemplateMatcher**：OpenCV `matchTemplate(TM_CCOEFF_NORMED)`；关键阈值常量：装备 0.60、棋子 0.40、星级 0.85、空槽标准差 10、战利品球普通 0.75 / 蓝色 0.50 / 金色 0.65、阶段数字 0.70。
+- **TemplateLoader**：按赛季目录加载棋子名称模板（`champion/<season>`）、装备、星级、战利品球、HUD 数字等；`switchSeason()` 在进入对局时切换。
+- **HudDigits**：等级、金币、经验数字的模板匹配兜底；模板位于 `public/resources/assets/images/hudDigit/`，可用 `scripts/verify_hud_digits.mjs` 用本地 F3 截图离线验证。
+
+### 6.3 输入与阶段解析
+
+- **MouseController**：封装 nut-js 的鼠标移动/点击/拖拽；`MOUSE_CONFIG`（移动后 10 ms、点击后 20 ms、拖拽前 100 ms）；装备拖拽使用 `EQUIP_DRAG_OPTIONS`（悬停 300 ms、按住 300 ms）；带 `FRAME_MS = 34` 的节奏控制。
+- **GameStageParser**：`AUGMENT_ROUNDS = {2-1, 3-2, 4-2}`；`CAROUSEL_ROUNDS = {2-4, 3-4, 4-4, 5-4, 6-4, 7-4}`；`x-7` 为 PVE；`1-1~1-4` 为 `EARLY_PVE`；其余为 PVP。S17 专属的星神/恩赐规则保留在文件末尾的历史函数中，S18+ 不进入。
+- **GameStageType 枚举**（`src-backend/TFTProtocol.ts`）：`EARLY_PVE`、`PVE`、`CAROUSEL`（S17 下线后 S18 恢复）、`AUGMENT`、`STAR_GOD_CHOOSE`、`GRAND_BLESSING`、`MINOR_BLESSING`、`PVP`、`UNKNOWN`。`TFTMode`：`CLASSIC`、`NORMAL`、`RANK`、`CLOCKWORK_TRAILS`、`S4_RUISHOU`。
 
 ---
 
-## 九、关键类型定义
+## 七、客户端接口与外部通信
 
-### 9.1 游戏阶段枚举
-
-```typescript
-// src-backend/TFTProtocol.ts
-enum GameStageType {
-    PVE = "PVE",           // 打野怪
-    PVP = "PVP",           // 玩家对战
-    CAROUSEL = "CAROUSEL", // 选秀
-    AUGMENT = "AUGMENT",   // 海克斯选择
-    UNKNOWN = "UNKNOWN",   // 未知
-}
-```
-
-### 9.2 阵容选择状态
-
-```typescript
-// src-backend/services/StrategyService.ts
-enum LineupSelectionState {
-    NOT_INITIALIZED = "NOT_INITIALIZED", // 未初始化
-    PENDING = "PENDING",                 // 待定中（多阵容等待匹配）
-    LOCKED = "LOCKED",                   // 已锁定
-}
-```
-
-### 9.3 游戏状态快照
-
-```typescript
-// src-backend/services/StrategyService.ts
-interface GameStateSnapshot {
-    benchUnits: (BenchUnit | null)[];    // 备战席 9 槽
-    boardUnits: (BoardUnit | null)[];    // 棋盘 28 槽
-    shopUnits: (TFTUnit | null)[];       // 商店 5 槽
-    equipments: IdentifiedEquip[];       // 装备栏
-    level: number;                       // 等级
-    currentXp: number;                   // 当前经验
-    totalXp: number;                     // 升级所需经验
-    timestamp: number;                   // 快照时间戳
-}
-```
+| 渠道 | 实现 | 用途 |
+|---|---|---|
+| LCU REST + WebSocket | `src-backend/lcu/LCUManager.ts` | 读取客户端连接信息与召唤师信息；订阅 `/lol-matchmaking/v1/ready-check`、`/lol-gameflow/v1/session`、`/lol-champ-select/v1/session`、`/lol-tft-pass/v1/battle-pass`；通用 `request()` 给渲染层；`killGameProcess()` 等 |
+| SGP（league edge） | `src-backend/lcu/TftSgpApi.ts` | 虚幻客户端排队：`getTftParty`、`setGameMode`（PUT gamemode）、`startMatchmaking`（startAction）、`stopMatchmaking`、`acceptMatch`（indicateAfkReadiness）、`isInGame`（`/gsm/v1/ledge/region/...`）；Bearer token 来自 LCU 的 league-session-token |
+| 本机 2999 | `src-backend/lcu/InGameApi.ts` | `https://127.0.0.1:2999/liveclientdata/allgamedata`（自签名证书），发条鸟模式 `isDead` 轮询 |
+| 客户端日志 | `src-backend/utils/TftLogWatcher.ts` | 每 250 ms 读取 `%LOCALAPPDATA%\TFT\Saved\Logs\TFT.log` 增量；维护 `TftLobbyState`（`Frontend`/`SoloMode`/`SocialMode`/`Matchmaking`/`Reconnect`/`InGame`/`EndOfGameInterstitial`/`EndOfGameSummary`）；事件 `lobbyState`、`gameLoaded`、`matchFinished`、`clientExit`、`partyEvent`、`joiningGameServer` |
+| 窗口定位 | `src-backend/utils/TftWindowLocator.ts` | 按进程 `TFTTencentClient-Win64-Shipping` / 标题 `TFT` 找窗口；PowerShell 查询客户区偏移；`applyTargetClientSize()` 把客户区调为 1280×720，`restoreWindowSize()` 还原 |
+| 全局快捷键 | `src-backend/utils/GlobalHotkeyManager.ts` | `uiohook-napi` 低级键盘钩子；默认 `F1` 启停、`F2` 本局结束后停止（可在设置中修改/清空） |
+| 配置备份 | `src-backend/utils/GameConfigHelper.ts` | 备份/恢复 `%LOCALAPPDATA%\TFT\Saved` 下 `Config/WindowsClient` 与 `SaveGames`；`tasklist` 判断客户端是否运行 |
+| 使用统计 | `src-backend/utils/AnalyticsManager.ts` | GA4 Measurement Protocol（源码内嵌配置）；事件：`app_start`、`hex_start`、`hex_stop`、`game_completed`、`mode_changed`、`lineup_selected` 等；本机匿名 `client_id` 存于设置 |
+| 更新检查 | `electron/main.ts` | 请求 `api.github.com/repos/xiangye277/TFT-Hextech-Helper-Ai/releases/latest` |
+| 前端图片 | `src/components/pages/LineupsPage.tsx`、`HomePage.tsx` | 渲染层直接请求 `game.gtimg.cn` 与 `opgg-static.akamaized.net` 的图标/原画 |
+| 存储 | `electron-store` | 设置与统计写入用户数据目录；窗口状态、选中阵容、快捷键、功能开关等 |
 
 ---
 
-## 十、总结
+## 八、数据与资源
 
-本项目采用 **状态机 + 服务层 + 操作层** 的三层架构：
+### 8.1 赛季数据（TFTInfo）
 
-| 层级 | 模块 | 职责 |
-|------|------|------|
-| **状态机层** | `states/` | 管理游戏流程各阶段，通过状态转换实现流程控制 |
-| **服务层** | `services/` | `HexService` 驱动状态机，`StrategyService` 提供决策逻辑 |
-| **操作层** | `TftOperator` + `tft/` | 封装底层的截图、OCR、模板匹配、鼠标操作 |
+- 原始导出（**子模块** `public/TFTInfo/S4|S15|S16|S17|S18|S19/`）：`chess.js/ts`、`race.ts`、`job.ts`、`equip.ts` 等官方数据站格式。
+- 生成映射（主仓库 `src-backend/TFTInfo/`）：`chess.ts`（3,730 行，`TFT_4/16/17/18/19_CHESS_DATA`）、`equip.ts`（5,807 行，`TFT_*_EQUIP_DATA`）、`trait.ts`（529 行，羁绊数据）；由 `scripts/generate_s*_*.cjs` 生成，保留 `<generated:…>` 标记区间。
+- `SeasonRegistry.ts`：`SeasonId = 'S4'|'S16'|'S17'|'S18'|'S19'`；`CURRENT_SEASON = 'S19'`，展示名 `S19 棱彩音乐盛典`；`getSeasonIdByMode(mode)`（仅 `S4_RUISHOU → S4`，其余当前赛季）；`getSeasonTemplateDirById`（`s19` 等）；`getScreenshotTemplateDir` 把 `s19` 映射到 `s18`（截图模板沿用 S18）；`getCurrentChessData/Equip/Trait` 与 `get*BySeasonId` 统一出口。
 
-前后端通过 Electron IPC 通信，`preload.ts` 作为安全桥梁，将后端能力暴露给 React 前端。
+### 8.2 阵容（`public/lineups/`，主仓库）
+
+当前共 **78** 套：S19 27、S17 15、S16 14、S18 12、S4 10。类型见 `src-backend/lineup/LineupTypes.ts`：
+
+```ts
+interface LineupConfig {
+  id: string; name: string; season?: string; isUserCreated?: boolean;
+  finalComp?: StageConfig;
+  stages: { level4?; level5?; level6?; level7?; level8; level9?; level10? };
+  augments?: { first?; second?; third? };
+}
+interface ChampionConfig { name: ChampionKey; isCore: boolean; starTarget: 1|2|3; items?: EquipKey[]; position?: BoardPosition; }
+```
+
+**数据现状（与类型定义不一致的地方）**：
+
+- 78 套阵容的 `stages.*.champions`（合计 3,309 条）实际字段只有 `name`、`isCore`、`position`：**没有 `starTarget`，也没有 `items`**；
+- 推荐装备只在 `finalComp.champions` 中出现（293 条带 `items`），而 `finalComp` 目前只被渲染层用于阵容卡片展示，策略层不读取；
+- `augments` 字段在 78 个文件中**全部缺省**；
+- S4、S16 文件不含 `season` 字段；S4 有 10 个文件带 `level3`，多数阵容带 `level9`（69）或 `level10`（33）。
+
+这些是后续“数据契约”工作的输入（见 `docs/ROADMAP.md` 第二阶段）。
+
+### 8.3 模板与配置（子模块）
+
+- `public/resources/`（1,274 个文件，约 25 MB）：`tessdata/`（Tesseract 英文语言数据）与 `assets/images/`（棋子名称、装备、星级、战利品球、HUD 数字、空槽位、截图类模板等；按 `scripts/` 中的目录约定分类型存放）。
+- `public/GameConfig/`（3 个文件）：`TFTConfig/` 下的客户端配置预设；运行期备份写入软件资源目录或用户数据目录（见 `GameConfigHelper`）。
+- `public/gamePhotos/`（70 张，约 85 MB，仍在主仓库）：开发期间使用的游戏截图参考。
+- `public/lineups/`（78 个 JSON，仍在主仓库）。
+- 模板与阵容的对应关系由 `scripts/` 提供转换/生成：`convert-tencent-lineup.cjs`（S19 官方资料站→`public/lineups`）、`convert-opgg-lineup.cjs`、`generate_s19_chess_data.cjs`、`generate_s19_champion_templates.cjs`、`generate_hud_digit_templates.cjs`、`verify_hud_digits.mjs` 等。
+
+---
+
+## 九、前端页面（`src/`）
+
+| 路由 | 页面 | 说明 |
+|---|---|---|
+| `/` | `HomePage.tsx` | 模式卡片、开始/停止按钮、运行状态、对局统计、更新提示、轮询客户端是否打开 |
+| `/lineups` | `LineupsPage.tsx` | 浏览/选择内置阵容、展示 `finalComp`、编辑自建阵容（保存/删除） |
+| `/debug` | `DebugPage.tsx` | 识别调试入口（默认隐藏，由设置 `showDebugPage` 控制显示） |
+| `/settings` | `SettingsPage.tsx` | 模式/队列、快捷键、日志、定时停止、自动投降、浮窗、备份恢复、更新检查等 |
+
+- 路由为 `createHashRouter`，`MainLayout` 内 `KeepAlivePages` 懒加载四个页面并在切换时**不卸载**，页面内的轮询/监听通过 `usePageActive()` 暂停与恢复。
+- 状态管理：`src/stores/settingsStore.ts` 订阅 `window.settings`；`src/stores/logStore.ts` 维护日志面板；无第三方状态库。
+- 浮窗：`src/overlay/OverlayApp.tsx`（第二 HTML 入口），由 `OverlayBridge` 推送内容。
+- 首次启动弹窗：`src/components/FirstLaunchModal.tsx`（提示运行要求与风险）。
+
+---
+
+## 十、构建、类型检查与发布
+
+| 脚本 | 命令 |
+|---|---|
+| `dev` | `chcp 65001 && electron-vite dev` |
+| `build` | `npm run typecheck && electron-vite build` |
+| `typecheck` | `tsc --noEmit` |
+| `lint` | `eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0` |
+| `pack` / `dist` / `dist:win` / `dist:mac` / `dist:linux` | `electron-vite build` + `electron-builder` 对应目标 |
+
+- **入口**：`electron.vite.config.ts` 指定 `main: electron/main.ts → out/main/index.js`、`preload: electron/preload.ts → out/preload/preload.cjs`、`renderer` 根为 `src/`，双入口 `src/index.html` 与 `src/overlay/overlay.html`；别名 `@ → src`、`@mui/styled-engine → @mui/styled-engine-sc`。`out/` 已提交过构建产物。
+- **类型检查覆盖**：`tsconfig.json` 的 `include` 只有 `["src"]`，`src-backend/` 与 `electron/` 不在根检查范围内；`tsconfig.node.json` 覆盖 `electron/**/*.ts` 与 `electron.vite.config.*`；`tsconfig.web.json` 仍指向模板路径 `src/renderer/src/**`（仓库中不存在），实际未生效。仓库**没有** `test` 脚本或测试文件。
+- **打包**（`electron-builder.yml`）：`appId: com.wjz.tft-hextech-helper`，产物目录 `release/`；`extraResources` 把 `public/lineups`、`public/TFTInfo`、`public/GameConfig`、`public/gamePhotos`、`public/resources`、`public/icon*` 复制到打包后的 `resources/`；`asarUnpack` 解包 `sharp`、`@nut-tree-fork/**`、`uiohook-napi`；Windows `nsis` + `zip`（x64，`requireAdministrator`）；macOS `dmg`（`build/entitlements.mac.plist` 在仓库中缺失，macOS 链路未验证）；Linux `AppImage`/`deb`。
+- **发布工作流**（`.github/workflows/release.yml`）：`v*` 标签触发，矩阵 Windows/macOS/Linux，`actions/checkout@v4` 已启用 `submodules: recursive`，Node 20，`npm ci` 后构建并上传产物，最后 `softprops/action-gh-release` 创建 Release。当前仓库尚无 Release 标签与产物。
+
+---
+
+## 十一、已知结构限制（摘要）
+
+1. **无自动化测试**：主程序没有测试脚本；`typecheck` 不覆盖 `src-backend/`，`tsconfig.web.json` 路径失效。
+2. **感知结果无有效性标记**：`GameStateSnapshot` 只有值，`gold ?? 0` 等兜底把识别失败混同为数值；金币识别失败会尝试点击关闭遮挡。
+3. **停止/重启竞态**：`HexService.stop()` 立即返回，旧循环清理在 `finally`；`sleep` 不可取消；部分定时器与监听器的清理依赖路径。
+4. **数据契约缺口**：阵容阶段配置缺 `starTarget`/`items`，`finalComp` 未被策略层使用，`augments` 无数据。
+5. **渲染层权限面偏宽**：preload 暴露原始 `ipcRenderer`，主进程部分 IPC 参数校验宽松；`sandbox: false`、无 CSP（详见 `docs/SECURITY.md`）。
+6. **遥测无界面开关**：GA4 统计默认开启，设置页暂无关闭项。
+7. **跨平台未验证**：运行流程依赖 Windows PowerShell、`tasklist`、Windows 日志路径与管理员权限；macOS/Linux 仅有打包配置。
+
+上述问题的改进顺序与验收建议见 [`docs/ROADMAP.md`](../docs/ROADMAP.md)。

@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+- 许可证由上游基线的 CC BY-NC-ND 4.0 改为 **MIT**（`LICENSE`、`package.json`、`README.md` 同步；原上游基线历史与第三方资源权利说明见 `NOTICE.md`）。
+- 项目链接、界面中的仓库/更新检查地址改为 `xiangye277/TFT-Hextech-Helper-Ai`；打包配置中的 Linux maintainer 同步更新。
+- `public/TFTInfo`、`public/resources`、`public/GameConfig` 拆分为独立仓库（`xiangye277/TFT-Hextech-Helper-Ai-TFTInfo`、`-Resources`、`-GameConfig`）并以 git submodule 保留原路径；Release 工作流启用 `submodules: recursive`。
+
+### Documentation
+- 重写 `README.md`：补充当前状态、源码构建步骤、资源子模块、已知问题、许可与来源说明；修正原“支持 Windows & macOS”与“目前只支持 Windows 系统运行”的矛盾表述。
+- 重写 `public/ARCHITECTURE.md`，按当前源码描述状态机、服务层、识别/操作层、进程与 IPC、数据流。
+- 新增 `docs/ROADMAP.md`、`docs/SECURITY.md`、`docs/DEVELOPMENT.md` 与 `NOTICE.md`。
+- 记录当前已知限制：主程序没有自动化测试脚本、`typecheck` 只覆盖 `src`、应用内“检查更新”指向的本仓库尚无 Release 产物。
+
 ## [2.1.2] - 2026-12-18
 - 匹配 / 排位的定时投降最早回合调整为 3-1。旧版的 2-7 设置自动迁移到 3-1，开关状态及更晚的回合不变。
 - 增加 3-1 整段文字模板，兼容设置页打开时变暗的顶栏。投降按钮按匹配位置点击，适配新旧设置面板。
