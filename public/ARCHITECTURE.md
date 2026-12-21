@@ -1,11 +1,17 @@
-# TFT-Hextech-Helper-Ai 架构说明
+# 🏗️ TFT-Hextech-Helper-Ai 架构说明
+
+> [!NOTE]
+> 文档状态：基于 `main` 分支源码整理 · 对应版本 v2.1.2 · 许可 MIT（第三方资源见 [NOTICE.md](../NOTICE.md)）
+
+**📑 章节：** [🏗️ 整体架构](#-一整体架构) · [📁 目录结构](#-二目录结构) · [🔌 进程与 IPC](#-三进程窗口与-ipc) · [🔁 状态机](#-四状态机src-backendstates) · [⚙️ 服务层](#-五服务层src-backendservices) · [🎯 操作层与识别](#-六操作层与识别src-backendtftoperatortssrc-backendtft) · [🌐 客户端接口](#-七客户端接口与外部通信) · [🗃️ 数据与资源](#-八数据与资源) · [🖥️ 前端页面](#-九前端页面src) · [📦 构建与发布](#-十构建类型检查与发布) · [⚠️ 已知限制](#-十一已知结构限制摘要)
+
 
 > 本文档依据当前 `main` 分支源码整理，描述已经存在的模块、职责与运行流程；尚未合入的规划见 [`docs/ROADMAP.md`](../docs/ROADMAP.md)。
 > 阅读约定：`路径` 相对仓库根；本仓库已把 `public/TFTInfo`、`public/resources`、`public/GameConfig` 拆为 git submodule（见 `README.md` 与 `NOTICE.md`）。
 
 ---
 
-## 一、整体架构
+## 🏛️ 一、整体架构
 
 ```
 ┌─────────────────────────────────────────────────────────────────────┐
@@ -46,7 +52,7 @@
 
 ---
 
-## 二、目录结构
+## 📁 二、目录结构
 
 ```
 TFT-Hextech-Helper-Ai/
@@ -123,7 +129,7 @@ TFT-Hextech-Helper-Ai/
 
 ---
 
-## 三、进程、窗口与 IPC
+## 🪟 三、进程、窗口与 IPC
 
 ### 3.1 主进程（`electron/main.ts`）
 
@@ -158,7 +164,7 @@ TFT-Hextech-Helper-Ai/
 
 ---
 
-## 四、状态机（`src-backend/states/`）
+## 🔁 四、状态机（`src-backend/states/`）
 
 ### 4.1 状态转换
 
@@ -214,7 +220,7 @@ while (true) {
 
 ---
 
-## 五、服务层（`src-backend/services/`）
+## ⚙️ 五、服务层（`src-backend/services/`）
 
 ### 5.1 GameStateManager（内存状态）
 
@@ -269,7 +275,7 @@ flowchart TD
 
 ---
 
-## 六、操作层与识别（`src-backend/TftOperator.ts`、`src-backend/tft/`）
+## 🎯 六、操作层与识别（`src-backend/TftOperator.ts`、`src-backend/tft/`）
 
 ### 6.1 TftOperator（眼睛和手）
 
@@ -307,7 +313,7 @@ flowchart TD
 
 ---
 
-## 七、客户端接口与外部通信
+## 🌐 七、客户端接口与外部通信
 
 | 渠道 | 实现 | 用途 |
 |---|---|---|
@@ -325,7 +331,7 @@ flowchart TD
 
 ---
 
-## 八、数据与资源
+## 🗃️ 八、数据与资源
 
 ### 8.1 赛季数据（TFTInfo）
 
@@ -366,7 +372,7 @@ interface ChampionConfig { name: ChampionKey; isCore: boolean; starTarget: 1|2|3
 
 ---
 
-## 九、前端页面（`src/`）
+## 🖥️ 九、前端页面（`src/`）
 
 | 路由 | 页面 | 说明 |
 |---|---|---|
@@ -382,7 +388,7 @@ interface ChampionConfig { name: ChampionKey; isCore: boolean; starTarget: 1|2|3
 
 ---
 
-## 十、构建、类型检查与发布
+## 📦 十、构建、类型检查与发布
 
 | 脚本 | 命令 |
 |---|---|
@@ -399,7 +405,7 @@ interface ChampionConfig { name: ChampionKey; isCore: boolean; starTarget: 1|2|3
 
 ---
 
-## 十一、已知结构限制（摘要）
+## ⚠️ 十一、已知结构限制（摘要）
 
 1. **无自动化测试**：主程序没有测试脚本；`typecheck` 不覆盖 `src-backend/`，`tsconfig.web.json` 路径失效。
 2. **感知结果无有效性标记**：`GameStateSnapshot` 只有值，`gold ?? 0` 等兜底把识别失败混同为数值；金币识别失败会尝试点击关闭遮挡。

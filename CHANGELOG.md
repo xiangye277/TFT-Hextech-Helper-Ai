@@ -1,21 +1,27 @@
-# Changelog
+# 📝 Changelog
 
 All notable changes to this project will be documented in this file.
 
-## [Unreleased]
+[![License](https://img.shields.io/badge/license-MIT-2f81f7?style=flat-square&logo=opensourceinitiative&logoColor=white)](LICENSE)
+[![Version](https://img.shields.io/badge/version-2.1.2-8957e5?style=flat-square&logo=semver&logoColor=white)](package.json)
 
-### Changed
+> [!NOTE]
+> 格式参考 Keep a Changelog 风格；最新未发布变更见 `[Unreleased]`。→ 返回 [README](README.md)
+
+## 🚧 [Unreleased]
+
+### ♻️ Changed
 - 许可证由上游基线的 CC BY-NC-ND 4.0 改为 **MIT**（`LICENSE`、`package.json`、`README.md` 同步；原上游基线历史与第三方资源权利说明见 `NOTICE.md`）。
 - 项目链接、界面中的仓库/更新检查地址改为 `xiangye277/TFT-Hextech-Helper-Ai`；打包配置中的 Linux maintainer 同步更新。
 - `public/TFTInfo`、`public/resources`、`public/GameConfig` 拆分为独立仓库（`xiangye277/TFT-Hextech-Helper-Ai-TFTInfo`、`-Resources`、`-GameConfig`）并以 git submodule 保留原路径；Release 工作流启用 `submodules: recursive`。
 
-### Documentation
+### 📚 Documentation
 - 重写 `README.md`：补充当前状态、源码构建步骤、资源子模块、已知问题、许可与来源说明；修正原“支持 Windows & macOS”与“目前只支持 Windows 系统运行”的矛盾表述。
 - 重写 `public/ARCHITECTURE.md`，按当前源码描述状态机、服务层、识别/操作层、进程与 IPC、数据流。
 - 新增 `docs/ROADMAP.md`、`docs/SECURITY.md`、`docs/DEVELOPMENT.md` 与 `NOTICE.md`。
 - 记录当前已知限制：主程序没有自动化测试脚本、`typecheck` 只覆盖 `src`、应用内“检查更新”指向的本仓库尚无 Release 产物。
 
-## [2.1.2] - 2026-12-18
+## 🚀 [2.1.2] - 2026-12-18
 - 匹配 / 排位的定时投降最早回合调整为 3-1。旧版的 2-7 设置自动迁移到 3-1，开关状态及更晚的回合不变。
 - 增加 3-1 整段文字模板，兼容设置页打开时变暗的顶栏。投降按钮按匹配位置点击，适配新旧设置面板。
 - 等级、经验和金币新增数字模板兜底，适配底栏位置变化，减少 0 金币和经验斜杠漏读时的误操作。
@@ -23,7 +29,7 @@ All notable changes to this project will be documented in this file.
 ## [2.1.1] - 2026-12-12
 - 阶段识别更稳：文字识别认不出当前阶段（如 "2-1"）时，改用数字模板匹配兜底，减少"无法识别当前阶段"的情况。
 
-## [2.1.0] - 2026-12-06
+## 🎨 [2.1.0] - 2026-12-06
 ### S19 棱彩音乐盛典
 - 当前赛季切换为 S19 棱彩音乐盛典：新增 94 个棋子、49 个羁绊、164 件装备的数据和识别模板。
 - 新增 27 套 S19 阵容，来自官方资料站的阵容推荐，每套从 4 人口到成型人口每一级都有配置。
@@ -42,7 +48,7 @@ All notable changes to this project will be documented in this file.
 ## [2.0.1] - 2026-11-26
 - 修复对局结束后停在结算界面、无法继续排队的问题：排队前会自动点击结算界面右下角的"再玩一次"回到房间。
 
-## [2.0.0] - 2026-11-25
+## 💥 [2.0.0] - 2026-11-25
 ### ⚠️ 破坏式更新
 - 只支持云顶之弈独立客户端（虚幻引擎版），不再支持 LOL 客户端内的旧版云顶之弈。游戏需要设置为窗口化。
 - 当前赛季切换为 S18 自然之力，以前赛季的模式（S17 星神、S16 英雄联盟传奇、S4 瑞兽闹新春）不再提供。
