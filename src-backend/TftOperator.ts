@@ -537,6 +537,7 @@ class TftOperator {
      * @returns 商店中的棋子数组 (空槽位为 null)
      */
     public async getShopInfo(): Promise<(TFTUnit | null)[]> {
+        if (!this.gameWindowRegion) return [];
         logger.info("[TftOperator] 正在扫描商店中的 5 个槽位...");
         const shopUnits: (TFTUnit | null)[] = [];
         // 获取当前赛季对应的棋子数据集
@@ -1898,7 +1899,7 @@ class TftOperator {
 
     /** 识别左下角等级及经验，例如 "4级 4/10"。 */
     public async getLevelInfo(): Promise<LevelInfo | null> {
-        this.ensureInitialized();
+        if (!this.gameWindowRegion) return null;
         try {
             const info = await this.readHud("level");
             if (info) {

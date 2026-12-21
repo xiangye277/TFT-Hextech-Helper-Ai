@@ -5,9 +5,11 @@ import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { tftOperator } from '../src-backend/TftOperator';
 import { coinRegion } from '../src-backend/TFTProtocolS18';
+import { strategyService } from '../src-backend/services/StrategyService';
+import { gameStateManager } from '../src-backend/services/GameStateManager';
 
 const io = vi.hoisted(() => ({
-    capture: vi.fn(), recognize: vi.fn(), click: vi.fn(), foreground: vi.fn(), rect: vi.fn(),
+    shopCapture: vi.fn(), capture: vi.fn(), recognize: vi.fn(), click: vi.fn(), foreground: vi.fn(), rect: vi.fn(),
     templates: new Map<string, cv.Mat>(),
 }));
 // OpenCV 导出的是会解析到自身的 thenable，不能让 Vite 把它当 Promise 等待。
@@ -16,6 +18,8 @@ vi.mock('@techstark/opencv-js', async () => {
     const runtime: typeof cv = createRequire(import.meta.url)('@techstark/opencv-js');
     return { default: runtime };
 });
+vi.mock('../src-backend/lineup', () => ({ lineupLoader: {} }));
+vi.mock('../src-backend/lcu/InGameApi', () => ({}));
 vi.mock('@nut-tree-fork/nut-js', () => ({ Region: class {} }));
 vi.mock('../src-backend/utils/Logger', () => ({ logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../src-backend/utils/SettingsStore', () => ({ settingsStore: { get: vi.fn() } }));
@@ -27,7 +31,10 @@ vi.mock('../src-backend/utils/TftWindowLocator', () => ({ tftWindowLocator: {
 vi.mock('../src-backend/tft', () => ({
     GAME_WIDTH: 1280, GAME_HEIGHT: 720, MouseButtonType: { LEFT: 'left' },
     mouseController: { clickAt: io.click, setGameWindowOrigin: vi.fn() },
-    screenCapture: { setGameWindowOrigin: vi.fn(), captureGameRegionAsMat: io.capture, encodePng: vi.fn() },
+    screenCapture: {
+        setGameWindowOrigin: vi.fn(), captureGameRegionAsMat: io.capture, encodePng: vi.fn(),
+        toAbsoluteRegion: vi.fn(), captureRegionAsPng: io.shopCapture,
+    },
     ocrService: { recognize: io.recognize }, OcrWorkerType: { GAME_STAGE: 'stage' },
     templateLoader: { initialize: vi.fn(), getHudDigitTemplates: () => io.templates },
 }));
@@ -105,4 +112,20 @@ it('OCR 服务异常且模板不匹配时放弃读数', async () => {
     await tftOperator.syncWindowOrigin();
     io.recognize.mockRejectedValueOnce(new Error('OCR unavailable'));
     await expect(tftOperator.getCoinCount()).resolves.toBeNull();
+});
+
+it('无窗口整帧采集不能由并行等级读取触发初始化', async () => {
+    io.rect.mockRejectedValueOnce(new Error('window missing'));
+    expect((await tftOperator.init()).success).toBe(false);
+    const init = vi.spyOn(tftOperator, 'init').mockResolvedValue({ success: false, usedFallback: false });
+    io.shopCapture.mockRejectedValueOnce(new Error('window missing'));
+    const captureShop = vi.spyOn(tftOperator, 'getShopInfo');
+    const bench = vi.spyOn(tftOperator, 'getBenchInfo').mockResolvedValue([]);
+    await strategyService.refreshGameState();
+    expect(init).not.toHaveBeenCalled();
+    expect(io.shopCapture).not.toHaveBeenCalled();
+    expect(captureShop).toHaveResolvedWith([]);
+    expect(bench).not.toHaveBeenCalled();
+    expect(io.capture).not.toHaveBeenCalled();
+    expect(gameStateManager.hasSnapshot()).toBe(false);
 });

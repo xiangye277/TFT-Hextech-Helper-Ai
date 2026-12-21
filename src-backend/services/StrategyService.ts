@@ -139,6 +139,7 @@ export class StrategyService {
 
     // 新一轮采集或重置后，旧的异步结果不能再发布快照。
     private observationVersion = 0;
+    private confirmedVersion = -1;
 
     /** 当前选中的阵容配置（运行时缓存，锁定后才有值） */
     private currentLineup: LineupConfig | null = null;
@@ -265,6 +266,7 @@ export class StrategyService {
      *              避免在等待退出按钮期间，因其他玩家触发的新阶段而执行操作
      */
     public setGameEnded(): void {
+        this.observationVersion++;
         this.isGameEnded = true;
         logger.info("[StrategyService] 游戏已标记为结束，后续阶段事件将被忽略");
     }
@@ -287,6 +289,8 @@ export class StrategyService {
             return;
         }
 
+        // 监视器不会等待阶段处理完成。第一次 await 之前就撤销上轮的输入许可。
+        const entryVersion = ++this.observationVersion;
         const {type, stage, round} = event;
 
         // 更新当前阶段/回合
@@ -302,7 +306,7 @@ export class StrategyService {
         // ====== 以下是普通模式（匹配/排位）的处理逻辑 ======
 
         // 定时投降：到了设置的回合就投降，不再执行这一回合的运营
-        if (await this.trySurrenderOnSchedule(stage, round)) return;
+        if (await this.trySurrenderOnSchedule(stage, round) || entryVersion !== this.observationVersion) return;
 
         // 确保已初始化
         if (this.selectionState === LineupSelectionState.NOT_INITIALIZED) {
@@ -315,6 +319,7 @@ export class StrategyService {
 
         // 等待，让游戏画面稳定，再进行后续操作（如 UI 识别、购买等）
         await sleep(500);
+        if (entryVersion !== this.observationVersion) return;
 
         // 【2-1 回合】阵容匹配：在进入 2-1 时锁定阵容
         // 放在 onStageChange 而不是 handleAugment，原因：
@@ -323,6 +328,7 @@ export class StrategyService {
         if (stage === 2 && round === 1 && this.selectionState === LineupSelectionState.PENDING) {
             logger.info("[StrategyService] 检测到 2-1 回合，开始阵容匹配...");
             await this.matchAndLockLineup();
+            if (entryVersion !== this.observationVersion) return;
         }
 
         // 刷新游戏状态（采集所有数据，包括等级、商店、棋盘等）
@@ -389,6 +395,11 @@ export class StrategyService {
 
         // 获取当前阶段类型（从 GameStageMonitor 获取最新的阶段信息）
         const currentStageType = gameStageMonitor.currentStageType;
+        if (!this.isShopClosedAtStart(currentStageType) &&
+            (this.confirmedVersion !== this.observationVersion || !gameStateManager.hasSnapshot())) {
+            logger.warn("[StrategyService] 当前回合无有效快照，忽略战斗事件");
+            return;
+        }
 
         // 根据阶段类型分发到对应的战斗阶段处理器
         switch (currentStageType) {
@@ -425,6 +436,11 @@ export class StrategyService {
         return gameStageMonitor.isFighting;
     }
 
+    private isShopClosedAtStart(type: GameStageType): boolean {
+        return type === GameStageType.EARLY_PVE && this.currentStage === 1 &&
+            (this.currentRound === 1 || this.currentRound === 2);
+    }
+
     /**
      * 判断：进入新回合时是否应该刷新游戏状态
      * @param stageType 阶段类型
@@ -443,7 +459,7 @@ export class StrategyService {
      */
     private shouldRefreshStateOnStageChange(stageType: GameStageType): boolean {
         // 1-1、1-2 回合：商店未开放，不需要刷新
-        if (stageType === GameStageType.EARLY_PVE && this.currentStage === 1 && this.currentRound <= 2) {
+        if (this.isShopClosedAtStart(stageType)) {
             logger.debug(`[StrategyService] 跳过刷新：EARLY_PVE 1-${this.currentRound}（商店未开放）`);
             return false;
         }
@@ -1119,6 +1135,7 @@ export class StrategyService {
                 totalXp: levelInfo?.totalXp ?? 0,
             });
             if (level !== previousLevel) this.updateTargetChampions(level);
+            this.confirmedVersion = version;
             return true;
         } catch (error) {
             if (version === this.observationVersion) gameStateManager.clearSnapshot();
@@ -1162,19 +1179,19 @@ export class StrategyService {
         logger.info("[StrategyService] PVE 战斗阶段：开始循环拾取战利品...");
 
         // 扫描间隔（毫秒）：每次拾取完成后等待一段时间再重新扫描
-        // 设置较短的间隔，确保及时发现新掉落的战利品球
+        const version = this.observationVersion;
         const scanInterval = 2000;
 
         // 使用 while 循环持续扫描，直到战斗结束
         // 这样可以确保：
         // 1. 上一次 pickUpLootOrbs() 完成后才开始下一次
         // 2. 战斗结束时自动退出，不会残留定时器
-        while (this.isFighting()) {
+        while (this.isFighting() && version === this.observationVersion) {
             // 执行一轮战利品拾取
             await this.pickUpLootOrbs();
 
             // 如果战斗已结束，直接退出（避免多余的等待）
-            if (!this.isFighting()) {
+            if (version !== this.observationVersion || !this.isFighting()) {
                 break;
             }
 
@@ -1196,6 +1213,7 @@ export class StrategyService {
      *              - 让小小英雄随机走动（防挂机）
      */
     private async handlePVPFighting(): Promise<void> {
+        const version = this.observationVersion;
         logger.info("[StrategyService] PVP 战斗阶段：观战中...");
 
         // 1. 执行一次战利品球搜索（某些海克斯可能会在 PVP 阶段掉落战利品）
@@ -1204,7 +1222,7 @@ export class StrategyService {
         // 2. 防挂机：持续随机走动
         // 说明：我们复用 antiAfk()，它内部会循环调用 `tftOperator.selfWalkAround()`，
         //      并在"战斗状态变化/回合变化"时自动退出循环，避免一直阻塞。
-        await this.antiAfk();
+        if (version === this.observationVersion && this.isFighting()) await this.antiAfk();
     }
 
     /**
@@ -1228,6 +1246,7 @@ export class StrategyService {
         const sleepTime = 2500; //  每次点击之间的间隔时间
 
         // 记录调用时的战斗状态，用于检测状态变化
+        const version = this.observationVersion;
         const initialFightingState = this.isFighting();
 
         logger.info(`[StrategyService] 开始检测战利品球... (当前战斗状态: ${initialFightingState})`);
@@ -1252,6 +1271,7 @@ export class StrategyService {
             // 检查战斗状态是否发生变化
             // 无论是 战斗→非战斗 还是 非战斗→战斗，状态变了就停止拾取
             const currentFightingState = this.isFighting();
+            if (version !== this.observationVersion) return false;
             if (currentFightingState !== initialFightingState) {
                 logger.info(
                     `[StrategyService] 战斗状态变化 (${initialFightingState} → ${currentFightingState})，停止拾取`
@@ -1270,6 +1290,7 @@ export class StrategyService {
             pickedCount++;
         }
 
+        if (version !== this.observationVersion || this.isFighting() !== initialFightingState) return false;
         logger.info(`[StrategyService] 战利品拾取完成，共拾取 ${pickedCount} 个`);
         await tftOperator.selfResetPosition();
 
@@ -2147,6 +2168,7 @@ export class StrategyService {
         const entryRound = this.currentRound;
 
         // 记录进入时的战斗状态，用于检测战斗状态变化
+        const version = this.observationVersion;
         const entryFightingState = this.isFighting();
 
         // 走动间隔（毫秒）
@@ -2154,7 +2176,7 @@ export class StrategyService {
 
         for (;;) {
             // 退出条件 1：战斗状态发生变化（非战斗→战斗 或 战斗→非战斗）
-            if (this.isFighting() !== entryFightingState) {
+            if (version !== this.observationVersion || this.isFighting() !== entryFightingState) {
                 logger.info("[StrategyService] 检测到战斗状态变化，退出防挂机循环");
                 break;
             }
@@ -2191,7 +2213,9 @@ export class StrategyService {
      */
     private async executeCommonStrategy(): Promise<void> {
         const snapshot = gameStateManager.getSnapshotSync();
-        if (!snapshot) return;
+        if (!snapshot || this.observationVersion !== this.confirmedVersion) return;
+        const isCurrent = () => snapshot === gameStateManager.getSnapshotSync() &&
+            this.confirmedVersion === this.observationVersion;
         logger.debug("[StrategyService] 执行通用运营策略");
 
         // 小小英雄归位（避免挡住商店）
@@ -2230,7 +2254,7 @@ export class StrategyService {
 
             // 6. D 牌策略，包含D牌，买牌和上牌
             await this.executeRollingLoop(targetChampions);
-            if (snapshot !== gameStateManager.getSnapshotSync()) return;
+            if (!isCurrent()) return;
 
             // 7. 卖多余棋子 (凑利息/再次清理)
             await this.sellExcessUnits();
@@ -2248,11 +2272,12 @@ export class StrategyService {
             await this.executeEquipStrategy();
         } finally {
             // 收尾也会发送输入，不能在余额失效、重置或换轮之后继续。
-            if (snapshot === gameStateManager.getSnapshotSync()) await this.finishCommonStrategy();
+            if (isCurrent()) await this.finishCommonStrategy();
         }
     }
 
     private async finishCommonStrategy(): Promise<void> {
+        const version = this.observationVersion;
         // 兜底：通用策略结束后，再拾取一次法球，避免浪费剩余时间
         // 如果捡到了法球，可能获得了新装备，需要重新执行装备策略
         try {
@@ -2265,6 +2290,7 @@ export class StrategyService {
                 logger.info("[StrategyService] 捡到法球，重新检查装备策略...");
                 // 先刷新装备栏状态
                 const newEquipments = await tftOperator.getEquipInfo();
+                if (version !== this.observationVersion) return;
                 gameStateManager.updateEquipments(newEquipments);
 
                 // 直接调用，内部会判断是否需要执行
@@ -2274,7 +2300,7 @@ export class StrategyService {
             logger.warn(`[StrategyService] 通用策略结束兜底拾取法球失败: ${e?.message ?? e}`);
         }
 
-        // 兜底：无论通用策略中间发生什么，都把小小英雄再归位一次，减少遮挡导致的识别失败。
+        if (version !== this.observationVersion) return;
         try {
             await tftOperator.selfResetPosition();
         } catch (e: any) {
@@ -2678,7 +2704,8 @@ export class StrategyService {
 
         // 执行刷新
         const snapshot = gameStateManager.getSnapshotSync();
-        if (!snapshot) return false;
+        if (!snapshot || this.confirmedVersion !== this.observationVersion) return false;
+        const version = ++this.observationVersion;
         try {
             await tftOperator.refreshShop();
         } catch (error) {
@@ -2686,17 +2713,18 @@ export class StrategyService {
             logger.warn(`[StrategyService] 商店刷新结果未知，放弃本轮操作: ${error}`);
             return false;
         }
-        if (snapshot !== gameStateManager.getSnapshotSync()) return false;
+        if (version !== this.observationVersion || snapshot !== gameStateManager.getSnapshotSync()) return false;
 
         // 刷新有可能免费，必须同时拿到新商品和新余额。
         const shop = await this.readShopWithGold();
-        if (snapshot !== gameStateManager.getSnapshotSync()) return false;
+        if (version !== this.observationVersion || snapshot !== gameStateManager.getSnapshotSync()) return false;
         if (!shop) {
             gameStateManager.clearSnapshot();
             return false;
         }
         gameStateManager.updateShopUnits(shop.shopUnits);
         gameStateManager.updateGold(shop.gold);
+        this.confirmedVersion = version;
         return true;
     }
 
@@ -3214,7 +3242,9 @@ export class StrategyService {
         logger.info("[StrategyService] 海克斯阶段：等待海克斯选项加载...");
 
         // 1. 等待，让海克斯选项完全显示出来
+        const version = this.observationVersion;
         await sleep(800);
+        if (version !== this.observationVersion) return;
 
         // 2. 随机选择一个海克斯槽位
         //    hexSlot 有 SLOT_1, SLOT_2, SLOT_3 三个选项
@@ -3234,7 +3264,7 @@ export class StrategyService {
         await sleep(500);
 
         // 4. 刷新游戏状态（海克斯选完后，商店/备战席/棋盘可能有变化）
-        if (!await this.refreshGameState()) return;
+        if (version !== this.observationVersion || !await this.refreshGameState()) return;
 
         // 5. 执行通用运营策略（海克斯选完后就是正常 PVP 准备阶段）
         await this.executeCommonStrategy();
@@ -3272,7 +3302,9 @@ export class StrategyService {
         logger.info(`[StrategyService] S17 事件回合 [${stageType}]：等待选项加载...`);
 
         // 1. 等待界面/选项完全显示
+        const version = this.observationVersion;
         await sleep(800);
+        if (version !== this.observationVersion) return;
 
         // 2. 根据阶段类型决定点击目标（唯一的业务差异点）
         //    注意：switch 的 case 里直接调用 clickAt + 打日志，
@@ -3322,7 +3354,7 @@ export class StrategyService {
         await sleep(500);
 
         // 4. 刷新游戏状态（选项消失后，商店/棋盘等可重新识别）
-        if (!await this.refreshGameState()) return;
+        if (version !== this.observationVersion || !await this.refreshGameState()) return;
 
         // 5. 选完后进入正常备战阶段，可以正常运营
         await this.executeCommonStrategy();

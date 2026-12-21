@@ -1,21 +1,24 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GameStageType } from '../src-backend/TFTProtocol';
-import type { GameStageEvent } from '../src-backend/services/GameStageMonitor';
+import { gameStageMonitor as monitor, type GameStageEvent } from '../src-backend/services/GameStageMonitor';
+import { getCurrentChessData } from '../src-backend/TFTInfo/SeasonRegistry';
 import { strategyService as strategy } from '../src-backend/services/StrategyService';
 import { gameStateManager as state } from '../src-backend/services/GameStateManager';
 
 const io = vi.hoisted(() => ({
     coin: vi.fn<() => Promise<number | null>>(), shop: vi.fn(), bench: vi.fn(), board: vi.fn(),
     equip: vi.fn(), click: vi.fn(), reset: vi.fn(), roll: vi.fn(), loot: vi.fn(),
-    stage: new Set<(event: GameStageEvent) => Promise<void>>(),
+    walk: vi.fn(), sleep: vi.fn(),
 }));
 vi.mock('../src-backend/TftOperator', () => ({ tftOperator: {
     getCoinCount: io.coin, getShopInfo: io.shop, getBenchInfo: io.bench, getFightBoardInfo: io.board,
     getEquipInfo: io.equip, getLevelInfo: async () => null, selfResetPosition: io.reset,
-    refreshShop: io.roll, getLootOrbs: io.loot, getStreak: async () => null,
+    selfWalkAround: io.walk, refreshShop: io.roll, getLootOrbs: io.loot, getStreak: async () => null,
+    buyAtSlot: () => expect.unreachable('余额失效、商品过期或余额为零时不允许购买'),
 } }));
-vi.mock('../src-backend/tft', () => ({ mouseController: { clickAt: io.click }, MouseButtonType: { LEFT: 'left' } }));
-vi.mock('../src-backend/utils/HelperTools', () => ({ sleep: vi.fn() }));
+vi.mock('../src-backend/tft', () => ({ mouseController: { clickAt: io.click }, MouseButtonType: { LEFT: 'left', RIGHT: 'right' } }));
+vi.mock('../src-backend/utils/HelperTools', () => ({ sleep: io.sleep }));
+vi.mock('../src-backend/lcu/InGameApi', () => ({}));
 vi.mock('../src-backend/utils/Logger', () => ({ logger: { info: vi.fn(), debug: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('../src-backend/utils/SettingsStore', () => ({ settingsStore: {
     get: (key: string) => key === 'selectedLineupIds' ? ['a', 'b'] : undefined,
@@ -24,22 +27,31 @@ vi.mock('../src-backend/lineup', async () => {
     const { CURRENT_SEASON } = await import('../src-backend/TFTInfo/SeasonRegistry');
     return { lineupLoader: { getLineup: (id: string) => ({ id, name: id, season: CURRENT_SEASON, stages: {} }) } };
 });
-vi.mock('../src-backend/services/GameStageMonitor', () => ({ gameStageMonitor: {
-    on: (key: string, fn: (e: GameStageEvent) => Promise<void>) => { if (key === 'stageChange') io.stage.add(fn); },
-    off: (key: string, fn: (e: GameStageEvent) => Promise<void>) => { if (key === 'stageChange') io.stage.delete(fn); },
-    isFighting: false,
-} }));
 
+// EventEmitter 不等待异步监听器。逐个 await，明确区分顺序事件与重叠事件。
 async function stage(type: GameStageType, round = 3) {
     const stage = type === GameStageType.EARLY_PVE ? 1 : 3;
-    expect(io.stage.size).toBe(1);
-    for (const notify of io.stage) {
-        await notify({ type, stage, round, stageText: `${stage}-${round}`, isNewStage: false });
-    }
+    const event: GameStageEvent = { type, stage, round, stageText: `${stage}-${round}`, isNewStage: false };
+    Object.assign(monitor, { stage, round, stageText: event.stageText, currentStageType: type, isFighting: false });
+    const listeners = monitor.listeners('stageChange');
+    expect(listeners).toHaveLength(1);
+    await listeners[0](event);
+}
+
+async function fight() {
+    monitor.isFighting = true;
+    const listeners = monitor.listeners('fightingStart');
+    expect(listeners).toHaveLength(1);
+    await listeners[0]();
 }
 
 beforeEach(() => {
     vi.resetAllMocks();
+    io.sleep.mockImplementation(async (ms: number) => {
+        if (io.sleep.mock.calls.length > 30) throw new Error('测试未能结束战斗轮询');
+        if (ms === 2000) monitor.isFighting = false;
+    });
+    io.walk.mockImplementation(async () => { monitor.isFighting = !monitor.isFighting; });
     io.shop.mockResolvedValue(Array(5).fill(null));
     io.coin.mockResolvedValue(null);
     io.equip.mockResolvedValue([]);
@@ -51,7 +63,9 @@ beforeEach(() => {
 });
 afterEach(() => {
     strategy.reset();
-    expect(io.stage.size).toBe(0);
+    expect(monitor.listenerCount('stageChange')).toBe(0);
+    expect(monitor.listenerCount('fightingStart')).toBe(0);
+    monitor.reset();
 });
 
 it.each([GameStageType.PVP, GameStageType.PVE, GameStageType.EARLY_PVE])('%s：读数无效，跳过右键扫描及阶段策略', async type => {
@@ -109,10 +123,12 @@ it('商店重读失败：不复用旧余额，停止循环并跳过收尾输入'
 });
 
 it('商店重读为零时正常结束，不误判为失败', async () => {
+    const shop = [Object.values(getCurrentChessData())[0], null, null, null, null];
+    io.shop.mockResolvedValueOnce(Array(5).fill(null)).mockResolvedValueOnce(shop);
     io.coin.mockResolvedValueOnce(32).mockResolvedValue(0);
     await stage(GameStageType.PVP, 2);
     expect(io.roll).toHaveBeenCalledTimes(1);
-    expect(state.getSnapshotSync()?.gold).toBe(0);
+    expect(state.getSnapshotSync()).toMatchObject({ gold: 0, shopUnits: shop });
     expect(io.loot).toHaveBeenCalledTimes(1);
     expect(io.reset).toHaveBeenCalledTimes(2);
 });
@@ -187,6 +203,10 @@ it('刷新商店本身异常时不得继续沿用原余额或发起收尾输入'
 });
 
 it.each([null, 8])('商店重读期间有新快照，过期读数 %s 不能修改它', async value => {
+    const [oldUnit, newUnit] = Object.values(getCurrentChessData());
+    const newest = [newUnit, null, null, null, null];
+    io.shop.mockResolvedValueOnce(Array(5).fill(null))
+        .mockResolvedValueOnce([oldUnit, null, null, null, null]).mockResolvedValueOnce(newest);
     io.coin.mockResolvedValueOnce(32).mockImplementationOnce(async () => {
         io.coin.mockResolvedValue(6);
         await strategy.refreshGameState();
@@ -196,5 +216,87 @@ it.each([null, 8])('商店重读期间有新快照，过期读数 %s 不能修�
     expect(io.roll).toHaveBeenCalledTimes(1);
     expect(io.loot).not.toHaveBeenCalled();
     expect(io.reset).toHaveBeenCalledTimes(1);
-    expect(state.getSnapshotSync()?.gold).toBe(6);
+    expect(state.getSnapshotSync()).toMatchObject({ gold: 6, shopUnits: newest });
+});
+
+it.each([
+    [GameStageType.PVP, 3], [GameStageType.PVE, 7], [GameStageType.EARLY_PVE, 3], [GameStageType.AUGMENT, 2],
+] as const)('%s：失效后同回合的战斗事件不再发出输入', async (type, round) => {
+    if (type === GameStageType.AUGMENT) io.coin.mockResolvedValueOnce(32).mockResolvedValue(null);
+    await stage(type, round);
+    if (type === GameStageType.AUGMENT) expect(io.roll).toHaveBeenCalledTimes(1);
+    expect(state.hasSnapshot()).toBe(false);
+    io.click.mockClear();
+    io.reset.mockClear();
+    io.loot.mockResolvedValue([{ x: 1, y: 1, type: 'normal' }]);
+    await fight();
+    expect(io.click).not.toHaveBeenCalled();
+    expect(io.walk).not.toHaveBeenCalled();
+    expect(io.reset).not.toHaveBeenCalled();
+    expect(io.loot).not.toHaveBeenCalled();
+});
+
+it('失败后下一回合正常读到 0，战斗事件可以恢复', async () => {
+    await stage(GameStageType.PVP);
+    await fight();
+    expect(io.walk).not.toHaveBeenCalled();
+    io.coin.mockResolvedValue(0);
+    await stage(GameStageType.PVP, 5);
+    expect(state.getSnapshotSync()?.gold).toBe(0);
+    await fight();
+    expect(io.walk).toHaveBeenCalledTimes(1);
+});
+
+it.each([1, 2])('1-%i 未开商店不需要金币快照', async round => {
+    await stage(GameStageType.EARLY_PVE, round);
+    expect(io.coin).not.toHaveBeenCalled();
+    expect(state.hasSnapshot()).toBe(false);
+    await fight();
+    expect(io.loot).toHaveBeenCalledTimes(1);
+});
+
+it('新回合正采集时战斗事件不能借用上一轮快照', async () => {
+    io.coin.mockResolvedValue(0);
+    await stage(GameStageType.PVP);
+    expect(state.hasSnapshot()).toBe(true);
+    const next = stage(GameStageType.PVP, 5);
+    await fight();
+    await next;
+    expect(io.walk).not.toHaveBeenCalled();
+});
+
+it('商店重读尚未完成时战斗事件不能使用刷新前的快照', async () => {
+    io.coin.mockResolvedValueOnce(32).mockImplementationOnce(async () => {
+        await fight();
+        return null;
+    });
+    await stage(GameStageType.PVP, 2);
+    expect(io.roll).toHaveBeenCalledTimes(1);
+    expect(io.walk).not.toHaveBeenCalled();
+    expect(state.hasSnapshot()).toBe(false);
+});
+
+it.each([GameStageType.AUGMENT, GameStageType.STAR_GOD_CHOOSE])(
+    '%s 等待选项期间重置后，不再发出选择或重建快照', async type => {
+        io.sleep.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => { strategy.reset(); });
+        io.coin.mockResolvedValue(7);
+        await stage(type, 2);
+        expect(io.click).not.toHaveBeenCalled();
+        expect(io.coin).not.toHaveBeenCalled();
+        expect(state.hasSnapshot()).toBe(false);
+    });
+
+it('战斗扫描期间快照失效，不再处理扫描结果', async () => {
+    io.coin.mockResolvedValueOnce(0).mockResolvedValue(null);
+    await stage(GameStageType.PVP);
+    io.reset.mockClear();
+    io.loot.mockImplementationOnce(async () => {
+        await strategy.refreshGameState();
+        return [{ x: 1, y: 1, type: 'normal' }];
+    });
+    await fight();
+    expect(state.hasSnapshot()).toBe(false);
+    expect(io.click).not.toHaveBeenCalled();
+    expect(io.reset).not.toHaveBeenCalled();
+    expect(io.walk).not.toHaveBeenCalled();
 });
