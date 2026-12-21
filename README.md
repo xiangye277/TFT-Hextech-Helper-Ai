@@ -127,9 +127,9 @@ npm run dist:win      # 打包 Windows 安装包 / 便携版到 release/
 
 | 📁 主仓库路径 | 📦 独立仓库 | 🔖 当前子模块提交 |
 |:--|:--|:--|
-| `public/TFTInfo` | [TFT-Hextech-Helper-Ai-TFTInfo](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo) | `b93d5e5` · 28 个文件（S4/S15/S16/S17/S18/S19 原始数据） |
-| `public/resources` | [TFT-Hextech-Helper-Ai-Resources](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources) | `2239ccc` · 1274 个文件（模板图片、tessdata 等） |
-| `public/GameConfig` | [TFT-Hextech-Helper-Ai-GameConfig](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig) | `6583458` · 3 个文件（TFTConfig 预设） |
+| `public/TFTInfo` | [TFT-Hextech-Helper-Ai-TFTInfo](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-TFTInfo) | `b93d5e5` · 28 个数据文件 + README（S4/S15/S16/S17/S18/S19 原始数据） |
+| `public/resources` | [TFT-Hextech-Helper-Ai-Resources](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-Resources) | `2239ccc` · 1274 个资源文件 + README（模板图片、tessdata 等） |
+| `public/GameConfig` | [TFT-Hextech-Helper-Ai-GameConfig](https://github.com/xiangye277/TFT-Hextech-Helper-Ai-GameConfig) | `6583458` · 3 个配置文件 + README（TFTConfig 预设） |
 
 <details>
 <summary><b>🔄 如何更新子模块</b></summary>
