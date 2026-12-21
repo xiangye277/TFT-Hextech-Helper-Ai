@@ -12,6 +12,8 @@ files:
   - '!electron/*'
   - '!public/*'
   - '!test/*'
+  - '!tests/**'
+  - '!AGENTS.md'
   - '!scripts/*'
   - '!.codebuddy/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
