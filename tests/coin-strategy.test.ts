@@ -12,7 +12,7 @@ const io = vi.hoisted(() => ({
 vi.mock('../src-backend/TftOperator', () => ({ tftOperator: {
     getCoinCount: io.coin, getShopInfo: io.shop, getBenchInfo: io.bench, getFightBoardInfo: io.board,
     getEquipInfo: io.equip, getLevelInfo: async () => null, selfResetPosition: io.reset,
-    refreshShop: io.roll, getLootOrbs: io.loot,
+    refreshShop: io.roll, getLootOrbs: io.loot, getStreak: async () => null,
 } }));
 vi.mock('../src-backend/tft', () => ({ mouseController: { clickAt: io.click }, MouseButtonType: { LEFT: 'left' } }));
 vi.mock('../src-backend/utils/HelperTools', () => ({ sleep: vi.fn() }));
