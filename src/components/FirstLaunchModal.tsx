@@ -279,13 +279,13 @@ export const FirstLaunchModal: React.FC<FirstLaunchModalProps> = ({
                         <Warning>本软件完全开源免费（记得点star）</Warning>，若你付费购买了本软件，那你被坑了！
                     </Paragraph>
                     <Paragraph>
-                        本软件仅供学习交流使用，请勿用于任何商业用途。使用本软件所产生的任何后果由用户自行承担！
+                        本软件采用 MIT 许可，可自由使用、修改与再分发；使用本软件所产生的任何后果由用户自行承担！
                     </Paragraph>
                 </ModalContent>
 
                 <ModalFooter>
                     <GitHubCard
-                        href="https://github.com/WJZ-P/TFT-Hextech-Helper"
+                        href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai"
                         target="_blank"
                         rel="noopener noreferrer"
                     >

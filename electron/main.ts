@@ -1042,7 +1042,7 @@ function registerHandler() {
         try {
             // net.fetch 是 Electron 提供的 fetch，会自动读取系统代理配置
             const response = await net.fetch(
-                'https://api.github.com/repos/WJZ-P/TFT-Hextech-Helper/releases/latest',
+                'https://api.github.com/repos/xiangye277/TFT-Hextech-Helper-Ai/releases/latest',
                 {
                     headers: {
                         'Accept': 'application/vnd.github.v3+json',

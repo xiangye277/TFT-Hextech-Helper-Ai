@@ -8,24 +8,24 @@
 
 <div align="center">
 
-  <a href="https://github.com/WJZ-P/TFT-Hextech-Helper/graphs/contributors">
-    <img src="https://img.shields.io/github/contributors/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square" alt="Contributors" style="height: 30px">
+  <a href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai/graphs/contributors">
+    <img src="https://img.shields.io/github/contributors/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square" alt="Contributors" style="height: 30px">
   </a>
   &nbsp;
-  <a href="https://github.com/WJZ-P/TFT-Hextech-Helper/network/members">
-    <img src="https://img.shields.io/github/forks/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square" alt="Forks" style="height: 30px">
+  <a href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai/network/members">
+    <img src="https://img.shields.io/github/forks/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square" alt="Forks" style="height: 30px">
   </a>
   &nbsp;
-  <a href="https://github.com/WJZ-P/TFT-Hextech-Helper/stargazers">
-    <img src="https://img.shields.io/github/stars/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square" alt="Stargazers" style="height: 30px">
+  <a href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai/stargazers">
+    <img src="https://img.shields.io/github/stars/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square" alt="Stargazers" style="height: 30px">
   </a>
   &nbsp;
-  <a href="https://img.shields.io/github/issues/WJZ-P/TFT-Hextech-Helper.svg">
-    <img src="https://img.shields.io/github/issues/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square" alt="Issues" style="height: 30px">
+  <a href="https://img.shields.io/github/issues/xiangye277/TFT-Hextech-Helper-Ai.svg">
+    <img src="https://img.shields.io/github/issues/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square" alt="Issues" style="height: 30px">
   </a>
   &nbsp;
-  <a href="https://github.com/WJZ-P/TFT-Hextech-Helper/blob/main/LICENSE">
-    <img src="https://img.shields.io/github/license/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square" alt="MIT License" style="height: 30px">
+  <a href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai/blob/main/LICENSE">
+    <img src="https://img.shields.io/github/license/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square" alt="MIT License" style="height: 30px">
   </a>
 
 </div>
@@ -35,17 +35,17 @@
 <!-- PROJECT LOGO -->
 
 <p align="center">
-  <a href="https://github.com/WJZ-P/TFT-Hextech-Helper/">
+  <a href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai/">
     <img src="public/icon.png" alt="Logo" width="150" height="150" style="margin: 0; border-radius: 24px;">
   </a>
   <h1 align="center">TFT Hextech Helper</h1>
   <p align="center">
     <br>
-    <a href="https://github.com/WJZ-P/TFT-Hextech-Helper">查看Demo</a>
+    <a href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai">查看Demo</a>
     ·
-    <a href="https://github.com/WJZ-P/TFT-Hextech-Helper/issues">报告Bug</a>
+    <a href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai/issues">报告Bug</a>
     ·
-    <a href="https://github.com/WJZ-P/TFT-Hextech-Helper/issues">提出新特性</a>
+    <a href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai/issues">提出新特性</a>
   </p>
 </p>
 
@@ -97,7 +97,7 @@ TFT Hextech Helper 是一款基于 Electron + React + TypeScript 开发的云顶
 
 ### 1. 下载并安装
 
-从 [Release](https://github.com/WJZ-P/TFT-Hextech-Helper/releases) 页面下载最新版本：
+从 [Release](https://github.com/xiangye277/TFT-Hextech-Helper-Ai/releases) 页面下载最新版本：
 - **安装版** (.exe setup) - 不推荐，走正常软件安装流程，会留注册表
 - **便携版** (.zip) - 推荐，解压即用，无需安装
 
@@ -130,7 +130,7 @@ TFT Hextech Helper 是一款基于 Electron + React + TypeScript 开发的云顶
 
 ## 获取更新
 
-#### [前往 Release 页面](https://github.com/WJZ-P/TFT-Hextech-Helper/releases)
+#### [前往 Release 页面](https://github.com/xiangye277/TFT-Hextech-Helper-Ai/releases)
 
 ## 交流渠道
 
@@ -149,13 +149,13 @@ TFT Hextech Helper 是一款基于 Electron + React + TypeScript 开发的云顶
 
 ## 版权说明
 
-本项目采用 **CC BY-NC-ND 4.0** 协议，这意味着：
+本项目采用 **MIT** 协议，这意味着：
 
-- ✅ 可以下载、使用、分享（需注明出处）
-- ❌ **禁止**商业使用
-- ❌ **禁止**二次开发/修改后发布
+- ✅ 可以下载、使用、修改、合并、发布、分发、再许可及销售
+- ✅ 允许商业使用与二次开发（须保留版权与许可声明）
+- ✅ 允许修改后发布，需注明原作者出处
 
-详情请参阅 [LICENSE](https://github.com/WJZ-P/TFT-Hextech-Helper/blob/main/LICENSE)
+详情请参阅 [LICENSE](https://github.com/xiangye277/TFT-Hextech-Helper-Ai/blob/main/LICENSE)
 
 ## 鸣谢
 
@@ -163,7 +163,7 @@ TFT Hextech Helper 是一款基于 Electron + React + TypeScript 开发的云顶
 
 ## 重要声明
 
-### 本项目仅供学习交流使用，**禁止**用于任何商业用途！使用本软件产生的任何后果由用户自行承担。(｡•́︿•̀｡)
+### 本项目采用 MIT 许可，可自由使用、修改与商业分发；使用本软件产生的任何后果由用户自行承担。(｡•́︿•̀｡)
 
 ## 📝 To Do List
 
@@ -181,7 +181,7 @@ TFT Hextech Helper 是一款基于 Electron + React + TypeScript 开发的云顶
 
 ## ⭐ Star 历史
 
-[![Star History Chart](https://api.star-history.com/svg?repos=wjz-p/TFT-Hextech-Helper&type=Date)](https://star-history.com/#wjz-p/TFT-Hextech-Helper&Date)
+[![Star History Chart](https://api.star-history.com/svg?repos=xiangye277/TFT-Hextech-Helper-Ai&type=Date)](https://star-history.com/#xiangye277/TFT-Hextech-Helper-Ai&Date)
 
 ## 🔗 友情链接
 
@@ -200,13 +200,13 @@ TFT Hextech Helper 是一款基于 Electron + React + TypeScript 开发的云顶
 
 <!-- 时至今日，你依然在我的梦境中挥之不去。 -->
 
-[contributors-shield]: https://img.shields.io/github/contributors/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square
-[contributors-url]: https://github.com/WJZ-P/TFT-Hextech-Helper/graphs/contributors
-[forks-shield]: https://img.shields.io/github/forks/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square
-[forks-url]: https://github.com/WJZ-P/TFT-Hextech-Helper/network/members
-[stars-shield]: https://img.shields.io/github/stars/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square
-[stars-url]: https://github.com/WJZ-P/TFT-Hextech-Helper/stargazers
-[issues-shield]: https://img.shields.io/github/issues/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square
-[issues-url]: https://img.shields.io/github/issues/WJZ-P/TFT-Hextech-Helper.svg
-[license-shield]: https://img.shields.io/github/license/WJZ-P/TFT-Hextech-Helper.svg?style=flat-square
-[license-url]: https://github.com/WJZ-P/TFT-Hextech-Helper/blob/main/LICENSE
+[contributors-shield]: https://img.shields.io/github/contributors/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square
+[contributors-url]: https://github.com/xiangye277/TFT-Hextech-Helper-Ai/graphs/contributors
+[forks-shield]: https://img.shields.io/github/forks/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square
+[forks-url]: https://github.com/xiangye277/TFT-Hextech-Helper-Ai/network/members
+[stars-shield]: https://img.shields.io/github/stars/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square
+[stars-url]: https://github.com/xiangye277/TFT-Hextech-Helper-Ai/stargazers
+[issues-shield]: https://img.shields.io/github/issues/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square
+[issues-url]: https://img.shields.io/github/issues/xiangye277/TFT-Hextech-Helper-Ai.svg
+[license-shield]: https://img.shields.io/github/license/xiangye277/TFT-Hextech-Helper-Ai.svg?style=flat-square
+[license-url]: https://github.com/xiangye277/TFT-Hextech-Helper-Ai/blob/main/LICENSE

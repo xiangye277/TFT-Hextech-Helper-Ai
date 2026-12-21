@@ -1157,7 +1157,7 @@ const SettingsPage = () => {
                         </SettingText>
                     </SettingInfo>
                     <GitHubButton 
-                        href="https://github.com/WJZ-P/TFT-Hextech-Helper" 
+                        href="https://github.com/xiangye277/TFT-Hextech-Helper-Ai" 
                         target="_blank"
                         rel="noopener noreferrer"
                     >
