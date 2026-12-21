@@ -137,6 +137,9 @@ const LOSS_STREAK_ROLL_PLANS = [
 export class StrategyService {
     private static instance: StrategyService;
 
+    // 新一轮采集或重置后，旧的异步结果不能再发布快照。
+    private observationVersion = 0;
+
     /** 当前选中的阵容配置（运行时缓存，锁定后才有值） */
     private currentLineup: LineupConfig | null = null;
 
@@ -324,9 +327,7 @@ export class StrategyService {
 
         // 刷新游戏状态（采集所有数据，包括等级、商店、棋盘等）
         // 注意：部分阶段不需要在这里刷新，由各自的 handler 自行决定
-        if (this.shouldRefreshStateOnStageChange(type)) {
-            await this.refreshGameState();
-        }
+        if (this.shouldRefreshStateOnStageChange(type) && !await this.refreshGameState()) return;
 
         // 根据阶段类型分发到对应的 handler
         switch (type) {
@@ -1207,65 +1208,55 @@ export class StrategyService {
         logger.info(`[StrategyService] 阵容已锁定: ${lineup.name} (${lineup.id})`);
     }
 
-    /**
-     * 刷新游戏状态快照
-     * @description 调用 TftOperator 采集所有游戏数据，更新到 GameStateManager
-     *              这是 StrategyService 作为"大脑"协调数据采集的核心方法
-     *
-     * 注意：getBenchInfo 和 getFightBoardInfo 需要操作鼠标（右键点击棋子），
-     *       所以这两个必须串行执行，不能并行！
-     */
-    public async refreshGameState(): Promise<void> {
-        logger.info("[StrategyService] 开始采集游戏状态...");
-
-        // 记录采集前的等级，用于检测等级变化
-        const previousLevel = gameStateManager.getLevel();
-
-        // 1. 先并行执行不需要鼠标操作的识别任务
-        //    - getShopInfo: 只需要截图 + OCR，不操作鼠标
-        //    - getEquipInfo: 只需要截图 + 模板匹配，不操作鼠标
-        //    - getLevelInfo: 只需要截图 + OCR，不操作鼠标
-        //    - getCoinCount: 只需要截图 + OCR，不操作鼠标
-        const [shopUnits, equipments, levelInfo, gold] = await Promise.all([
-            tftOperator.getShopInfo(),
-            tftOperator.getEquipInfo(),
-            tftOperator.getLevelInfo(),
-            tftOperator.getCoinCount(),
-        ]) as [
-            (TFTUnit | null)[],
-            IdentifiedEquip[],
-                { level: number; currentXp: number; totalXp: number } | null,
-                number | null
-        ];
-
-        // 2. 串行执行需要鼠标操作的识别任务
-        //    - getBenchInfo: 需要右键点击每个槽位
-        //    - getFightBoardInfo: 需要右键点击每个槽位
-        //    这两个不能并行，否则鼠标会乱跑！
-        const benchUnits = await tftOperator.getBenchInfo();
-        const boardUnits = await tftOperator.getFightBoardInfo();
-
-        const newLevel = levelInfo?.level ?? previousLevel;
-
-        // 3. 更新到 GameStateManager
-        gameStateManager.updateSnapshot({
-            benchUnits,
-            boardUnits,
-            shopUnits,
-            equipments,
-            level: newLevel,
-            currentXp: levelInfo?.currentXp ?? 0,
-            totalXp: levelInfo?.totalXp ?? 0,
-            gold: gold ?? 0,
-        });
-
-        // 4. 如果等级变化，更新目标棋子列表
-        if (newLevel !== previousLevel) {
-            logger.info(`[StrategyService] 等级变化: ${previousLevel} → ${newLevel}`);
-            this.updateTargetChampions(newLevel);
+    private async readShopWithGold() {
+        try {
+            const [shopUnits, gold] = await Promise.all([
+                tftOperator.getShopInfo(),
+                tftOperator.getCoinCount(),
+            ]);
+            if (shopUnits.length !== 5) {
+                logger.warn("[StrategyService] 商店槽位不完整，放弃本轮操作");
+                return null;
+            }
+            if (gold !== null && Number.isSafeInteger(gold) && gold >= 0) return {shopUnits, gold};
+            logger.warn("[StrategyService] 金币未知，放弃本轮操作");
+        } catch (error) {
+            logger.warn(`[StrategyService] 商店或金币采集失败，放弃本轮操作: ${error}`);
         }
+        return null;
+    }
 
-        logger.info("[StrategyService] 游戏状态采集完成");
+    public async refreshGameState(): Promise<boolean> {
+        const version = ++this.observationVersion;
+        const previousLevel = gameStateManager.getLevel();
+        gameStateManager.clearSnapshot();
+        try {
+            const [shop, equipments, levelInfo] = await Promise.all([
+                this.readShopWithGold(),
+                tftOperator.getEquipInfo(),
+                tftOperator.getLevelInfo(),
+            ]);
+            if (!shop || version !== this.observationVersion) return false;
+
+            // 两次扫描都会右键点击，必须在只读检查通过后串行执行。
+            const benchUnits = await tftOperator.getBenchInfo();
+            if (version !== this.observationVersion) return false;
+            const boardUnits = await tftOperator.getFightBoardInfo();
+            if (version !== this.observationVersion) return false;
+
+            const level = levelInfo?.level ?? previousLevel;
+            gameStateManager.updateSnapshot({
+                ...shop, benchUnits, boardUnits, equipments, level,
+                currentXp: levelInfo?.currentXp ?? 0,
+                totalXp: levelInfo?.totalXp ?? 0,
+            });
+            if (level !== previousLevel) this.updateTargetChampions(level);
+            return true;
+        } catch (error) {
+            if (version === this.observationVersion) gameStateManager.clearSnapshot();
+            logger.warn(`[StrategyService] 状态采集失败，跳过本轮: ${error}`);
+            return false;
+        }
     }
 
     /**
@@ -2368,6 +2359,8 @@ export class StrategyService {
      * 调用时机：2-1 首次 PVP 锁定阵容后，以及后续所有回合
      */
     private async executeCommonStrategy(): Promise<void> {
+        const snapshot = gameStateManager.getSnapshotSync();
+        if (!snapshot) return;
         logger.debug("[StrategyService] 执行通用运营策略");
 
         // 小小英雄归位（避免挡住商店）
@@ -2406,16 +2399,11 @@ export class StrategyService {
 
             // 6. D 牌策略，包含D牌，买牌和上牌
             await this.executeRollingLoop(targetChampions);
+            if (snapshot !== gameStateManager.getSnapshotSync()) return;
 
             // 7. 卖多余棋子 (凑利息/再次清理)
             await this.sellExcessUnits();
 
-            // 刷新游戏状态，确保 D 牌后的棋盘和备战席状态是最新的
-            // (因为 D 牌过程中可能有买卖和上场操作，但 GameStateManager 只是部分模拟更新)
-            // 暂时先注释掉，看看会不会影响实际效果。
-            // await this.refreshGameState();
-
-            // 但调用一下operator的刷新装备栏是有必要的。并把新的数据更新到manager中。
             // 因为我们在卖棋子的过程中，可能棋子本身是带装备的。卖掉后，装备就变多了。
             await this.updateEquipStateFromScreen();
 
@@ -2428,33 +2416,38 @@ export class StrategyService {
             // executeEquipStrategy 内部会自动判断是否满足执行条件
             await this.executeEquipStrategy();
         } finally {
-            // 兜底：通用策略结束后，再拾取一次法球，避免浪费剩余时间
-            // 如果捡到了法球，可能获得了新装备，需要重新执行装备策略
-            try {
-                logger.info("[StrategyService] 通用策略结束，兜底拾取法球...");
-                const pickedOrbs = await this.pickUpLootOrbs();
+            // 收尾也会发送输入，不能在余额失效、重置或换轮之后继续。
+            if (snapshot === gameStateManager.getSnapshotSync()) await this.finishCommonStrategy();
+        }
+    }
 
-                // 如果捡到了法球，重新执行装备策略（法球可能掉落装备）
-                // executeEquipStrategy 内部会自动判断是否满足执行条件
-                if (pickedOrbs) {
-                    logger.info("[StrategyService] 捡到法球，重新检查装备策略...");
-                    // 先刷新装备栏状态
-                    const newEquipments = await tftOperator.getEquipInfo();
-                    gameStateManager.updateEquipments(newEquipments);
+    private async finishCommonStrategy(): Promise<void> {
+        // 兜底：通用策略结束后，再拾取一次法球，避免浪费剩余时间
+        // 如果捡到了法球，可能获得了新装备，需要重新执行装备策略
+        try {
+            logger.info("[StrategyService] 通用策略结束，兜底拾取法球...");
+            const pickedOrbs = await this.pickUpLootOrbs();
 
-                    // 直接调用，内部会判断是否需要执行
-                    await this.executeEquipStrategy();
-                }
-            } catch (e: any) {
-                logger.warn(`[StrategyService] 通用策略结束兜底拾取法球失败: ${e?.message ?? e}`);
+            // 如果捡到了法球，重新执行装备策略（法球可能掉落装备）
+            // executeEquipStrategy 内部会自动判断是否满足执行条件
+            if (pickedOrbs) {
+                logger.info("[StrategyService] 捡到法球，重新检查装备策略...");
+                // 先刷新装备栏状态
+                const newEquipments = await tftOperator.getEquipInfo();
+                gameStateManager.updateEquipments(newEquipments);
+
+                // 直接调用，内部会判断是否需要执行
+                await this.executeEquipStrategy();
             }
+        } catch (e: any) {
+            logger.warn(`[StrategyService] 通用策略结束兜底拾取法球失败: ${e?.message ?? e}`);
+        }
 
-            // 兜底：无论通用策略中间发生什么，都把小小英雄再归位一次，减少遮挡导致的识别失败。
-            try {
-                await tftOperator.selfResetPosition();
-            } catch (e: any) {
-                logger.warn(`[StrategyService] 通用策略结束兜底归位失败: ${e?.message ?? e}`);
-            }
+        // 兜底：无论通用策略中间发生什么，都把小小英雄再归位一次，减少遮挡导致的识别失败。
+        try {
+            await tftOperator.selfResetPosition();
+        } catch (e: any) {
+            logger.warn(`[StrategyService] 通用策略结束兜底归位失败: ${e?.message ?? e}`);
         }
     }
 
@@ -2713,6 +2706,8 @@ export class StrategyService {
      * @description 负责协调 "判断 -> 刷新 -> 购买 -> 整理" 的完整 D 牌节奏
      */
     private async executeRollingLoop(targetChampions: Set<ChampionKey>): Promise<void> {
+        const snapshot = gameStateManager.getSnapshotSync();
+        if (!snapshot) return;
         let rollCount = 0;
         const maxRolls = 30; // 安全上限：防止极端情况下死循环
 
@@ -2727,10 +2722,10 @@ export class StrategyService {
             this.lossStreakRoll = null;
         }
 
-        while (rollCount < maxRolls) {
+        while (rollCount < maxRolls && snapshot === gameStateManager.getSnapshotSync()) {
             // 1. 判断是否需要/可以 D 牌
             const rolled = await this.executeRollStrategy();
-            if (!rolled) break;
+            if (!rolled || snapshot !== gameStateManager.getSnapshotSync()) break;
 
             rollCount++;
 
@@ -2775,7 +2770,7 @@ export class StrategyService {
      * @description **只负责 D 牌本身**：判断是否该刷新、执行刷新、并更新商店快照。
      *              本方法不做任何买牌/卖牌/上棋逻辑。
      *
-     * @returns 本次是否执行了 D 牌（刷新商店）。
+     * @returns 仅在刷新后成功读到同轮的商店和金币时返回 true。
      */
     private async executeRollStrategy(): Promise<boolean> {
         // =========================
@@ -2851,11 +2846,26 @@ export class StrategyService {
         logger.info(`[StrategyService] D牌: 当前金币 ${currentGold}，底线 ${threshold}，原因: ${reason}，执行刷新...`);
 
         // 执行刷新
-        await tftOperator.refreshShop();
+        const snapshot = gameStateManager.getSnapshotSync();
+        if (!snapshot) return false;
+        try {
+            await tftOperator.refreshShop();
+        } catch (error) {
+            if (snapshot === gameStateManager.getSnapshotSync()) gameStateManager.clearSnapshot();
+            logger.warn(`[StrategyService] 商店刷新结果未知，放弃本轮操作: ${error}`);
+            return false;
+        }
+        if (snapshot !== gameStateManager.getSnapshotSync()) return false;
 
-        // 刷新后重新识别商店和金币（不假设扣多少钱，因为某些海克斯会让刷新免费）
-        await this.updateShopStateFromScreen();
-
+        // 刷新有可能免费，必须同时拿到新商品和新余额。
+        const shop = await this.readShopWithGold();
+        if (snapshot !== gameStateManager.getSnapshotSync()) return false;
+        if (!shop) {
+            gameStateManager.clearSnapshot();
+            return false;
+        }
+        gameStateManager.updateShopUnits(shop.shopUnits);
+        gameStateManager.updateGold(shop.gold);
         return true;
     }
 
@@ -3393,7 +3403,7 @@ export class StrategyService {
         await sleep(500);
 
         // 4. 刷新游戏状态（海克斯选完后，商店/备战席/棋盘可能有变化）
-        await this.refreshGameState();
+        if (!await this.refreshGameState()) return;
 
         // 5. 执行通用运营策略（海克斯选完后就是正常 PVP 准备阶段）
         await this.executeCommonStrategy();
@@ -3481,7 +3491,7 @@ export class StrategyService {
         await sleep(500);
 
         // 4. 刷新游戏状态（选项消失后，商店/棋盘等可重新识别）
-        await this.refreshGameState();
+        if (!await this.refreshGameState()) return;
 
         // 5. 选完后进入正常备战阶段，可以正常运营
         await this.executeCommonStrategy();
@@ -3850,27 +3860,6 @@ export class StrategyService {
     }
 
     /**
-     * 从屏幕重新识别并更新商店和金币状态
-     * @description D 牌后调用，重新识别商店棋子和金币并更新到 GameStateManager
-     *              不假设刷新扣多少钱，因为某些海克斯强化会让刷新免费或打折
-     */
-    private async updateShopStateFromScreen(): Promise<void> {
-        // 并行识别商店和金币（两者都只需要截图+OCR，不冲突）
-        const [newShopUnits, newGold]: [(TFTUnit | null)[], number | null] = await Promise.all([
-            tftOperator.getShopInfo(),
-            tftOperator.getCoinCount()
-        ]);
-
-        // 更新商店
-        gameStateManager.updateShopUnits(newShopUnits);
-
-        // 更新金币（如果识别成功）
-        if (newGold !== null) {
-            gameStateManager.updateGold(newGold);
-        }
-    }
-
-    /**
      * 从屏幕重新识别并更新装备栏状态
      */
     private async updateEquipStateFromScreen(): Promise<void> {
@@ -3893,6 +3882,7 @@ export class StrategyService {
      *              会同时取消订阅事件并重置 GameStateManager
      */
     public reset(): void {
+        this.observationVersion++;
         // 取消订阅事件
         this.unsubscribe();
 

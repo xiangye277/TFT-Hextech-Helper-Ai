@@ -54,7 +54,6 @@ import {
     gameStageDisplayNormal,
     gameStageDisplayStageOne,
     gameStageDisplayTheClockworkTrails,
-    hexSlot,
     littleLegendDefaultPoint,
     lootRegion,
     lootOrbScaleAt,
@@ -1944,7 +1943,6 @@ class TftOperator {
                     return Number(text);
                 }
                 const matched = anchor && matchCoinCount(gray, templates, anchor);
-                // OCR 服务异常不等于界面被挡住，避免触发关闭弹窗的点击。
                 if (matched === null && ocrError) throw ocrError;
                 logger.debug(`[TftOperator] 金币 OCR: "${text}"，模板: ${matched}`);
                 return matched;
@@ -2063,29 +2061,16 @@ class TftOperator {
         return null;
     }
 
-    /** OCR、数字模板都读不到时，才走原有的关闭遮挡重试。 */
+    /** 识别失败不代表有可关闭的遮挡。读取不得改变窗口焦点或发送输入。 */
     public async getCoinCount(): Promise<number | null> {
-        this.ensureInitialized();
+        if (!this.gameWindowRegion) {
+            logger.warn("[TftOperator] 窗口尚未初始化，金币未知");
+            return null;
+        }
         try {
             const coins = await this.readHud("coin");
-            if (coins !== null) {
-                logger.info(`[TftOperator] 金币识别成功: ${coins}`);
-                return coins;
-            }
-            logger.warn("[TftOperator] 金币 OCR 和模板匹配均失败，尝试点击关闭遮挡...");
-
-            // 先点击海克斯槽位 2（可能是海克斯选择弹窗遮挡了金币区域）
-            await mouseController.clickAt(hexSlot.SLOT_2, MouseButtonType.LEFT);
-            await sleep(50);
-
-            // 再点击商店槽位 3 关闭可能的其他遮挡弹窗/事件
-            await this.buyAtSlot(3);
-            await sleep(100);  // 等待弹窗关闭动画
-
-            const retry = await this.readHud("coin");
-            if (retry === null) logger.warn("[TftOperator] 金币重试仍失败");
-            else logger.info(`[TftOperator] 金币重试识别成功: ${retry}`);
-            return retry;
+            if (coins === null) logger.warn("[TftOperator] 金币 OCR 与模板均未识别");
+            return coins;
         } catch (error) {
             logger.error(`[TftOperator] 获取金币数量异常: ${error}`);
             return null;
